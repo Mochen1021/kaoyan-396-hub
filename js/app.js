@@ -98,6 +98,8 @@ const STATE = {
   flashcardFlipped: false,
 
   // 实战辨析工坊状态
+  drillTierFilter: "pure_memory", // 'pure_memory' | 'quick_apply' | 'ALL'
+  drillFocusedFormulaId: "",      // 当点击某张公式卡「⚡ 逐条拆开考我」时锁定该 formula_id
   drillTypeFilter: "ALL",
   drillSubFilter: "ALL",
   drillCatFilter: "ALL",
@@ -1935,17 +1937,21 @@ function renderFormulasLibrary() {
     });
   });
 
-  // 单卡专项微练习跳转
+  // 单卡「⚡ 逐条拆开考我（N 题）」专项跳转（把该表拆碎后的所有原子题打包开练）
   container.querySelectorAll("button[data-drill-formula]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const fid = btn.getAttribute("data-drill-formula");
+      const fObj = STATE.formulas.find((x) => x.formula_id === fid);
       const matchedDrills = STATE.drills.filter((d) => d.formula_id === fid);
       if (matchedDrills.length > 0) {
-        STATE.drillQueue = matchedDrills;
-        STATE.drillIndex = 0;
+        STATE.drillFocusedFormulaId = fid;
+        STATE.drillTierFilter = "ALL";
+        document.querySelectorAll("#drill-tier-tabs .tier-tab").forEach((t) => {
+          t.classList.toggle("active", t.getAttribute("data-dtier") === "ALL");
+        });
         window.switchAppView("drills");
-        renderCurrentDrillItem();
-        showToast(`⚡ 已加载该条目专属的 ${matchedDrills.length} 道辨析微练习`);
+        buildDrillsQueue();
+        showToast(`⚡ 已将《${fObj?.name || fid}》拆碎为 ${matchedDrills.length} 道原子题逐条单考！`);
       }
     });
   });
@@ -1961,6 +1967,7 @@ function renderSingleFormulaCardHtml(f) {
   const curW = getFormulaCurrentWeight(f, STATE.progress);
   const forgetCnt = (f.error_forget_count || 0) + (STATE.progress.formula_records?.[f.formula_id]?.forgets || 0);
   const relCount = (f.related_q_ids || []).length;
+  const atomicDrillCount = STATE.drills.filter((d) => d.formula_id === f.formula_id).length;
 
   return `
     <article class="formula-card ${catInfo.cls}">
@@ -1973,6 +1980,11 @@ function renderSingleFormulaCardHtml(f) {
           <h3>${escapeHtml(f.name)}</h3>
         </div>
         <div class="fc-data-badges">
+          ${
+            atomicDrillCount > 0
+              ? `<button type="button" class="btn btn-xs btn-indigo atomic-quiz-me-btn" data-drill-formula="${escapeHtml(f.formula_id)}" title="把这张表拆碎后的所有原子题打包逐条单考">⚡ 逐条拆开考我（${atomicDrillCount} 题）</button>`
+              : ""
+          }
           <span class="badge badge-indigo" title="在800题与解析中实际出现的频次">🔥 800题出现 ${f.freq_in_800 || 0} 次</span>
           <span class="badge badge-red" title="紫笔遗忘+红笔错题+辨析答错次数">🚨 错/忘 ${forgetCnt} 次</span>
           <span class="badge badge-purple">⚖️ ${curW}</span>
@@ -2014,7 +2026,11 @@ function renderSingleFormulaCardHtml(f) {
       <div class="fc-card-foot">
         <span class="text-muted" style="font-size:0.75rem;">来源：${escapeHtml(f.source_type || "讲义与四色笔记")}</span>
         <div style="display:flex;gap:0.4rem;">
-          <button type="button" class="btn btn-xs btn-secondary" data-drill-formula="${escapeHtml(f.formula_id)}">⚡ 专项辨析练</button>
+          ${
+            atomicDrillCount > 0
+              ? `<button type="button" class="btn btn-xs btn-secondary" data-drill-formula="${escapeHtml(f.formula_id)}">⚡ 拆开考我 (${atomicDrillCount}题)</button>`
+              : ""
+          }
           ${
             relCount > 0
               ? `<button type="button" class="btn btn-xs btn-primary" data-penetrate-formula="${escapeHtml(f.formula_id)}">🎯 穿透刷关联原题 (${relCount}题) →</button>`
@@ -2159,6 +2175,23 @@ function handleFlashcardFeedback(remembered) {
 
 // ==================== 10. 模块 3.3：⚡ 公式与概念实战辨析工坊 ====================
 function initDrillsWorkshopEvents() {
+  // 双轨模式切换栏 (⚡ 碎片秒刷 pure_memory / 🧮 公式代入小计算 quick_apply / 🔀 混合全练 ALL)
+  document.querySelectorAll("#drill-tier-tabs .tier-tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      document.querySelectorAll("#drill-tier-tabs .tier-tab").forEach((t) => t.classList.remove("active"));
+      tab.classList.add("active");
+      STATE.drillTierFilter = tab.getAttribute("data-dtier");
+      buildDrillsQueue();
+    });
+  });
+
+  // 退出单张公式大表拆碎专项
+  document.getElementById("drill-exit-focused-btn")?.addEventListener("click", () => {
+    STATE.drillFocusedFormulaId = "";
+    buildDrillsQueue();
+    showToast("已恢复全库微练习抽题");
+  });
+
   document.querySelectorAll("#drill-type-pills .pill").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll("#drill-type-pills .pill").forEach((b) => b.classList.remove("active"));
@@ -2253,13 +2286,57 @@ function buildDrillsQueue() {
     formulaWeightMap.set(f.formula_id, getFormulaCurrentWeight(f, STATE.progress));
   }
 
+  // 更新双轨模式题量统计与单表专项横幅
+  const pureTotal = STATE.drills.filter((d) => (d.practice_tier || "pure_memory") === "pure_memory").length;
+  const applyTotal = STATE.drills.filter((d) => d.practice_tier === "quick_apply").length;
+  const pureEl = document.getElementById("tier-count-pure");
+  const applyEl = document.getElementById("tier-count-apply");
+  const allEl = document.getElementById("tier-count-all");
+  if (pureEl) pureEl.textContent = `${pureTotal} 题 · 0具体数字运算 · 5秒秒判`;
+  if (applyEl) applyEl.textContent = `${applyTotal} 题 · 轻量代入求值 · 练手感`;
+  if (allEl) allEl.textContent = `全部 ${STATE.drills.length} 题综合随机`;
+
+  const focusedBar = document.getElementById("drill-focused-formula-bar");
+  const focusedTitle = document.getElementById("drill-focused-formula-title");
+  if (STATE.drillFocusedFormulaId) {
+    const fObj = STATE.formulas.find((x) => x.formula_id === STATE.drillFocusedFormulaId);
+    focusedBar?.classList.remove("hidden");
+    if (focusedTitle) {
+      focusedTitle.textContent = `${fObj?.name || STATE.drillFocusedFormulaId}（共拆解 ${
+        STATE.drills.filter((d) => d.formula_id === STATE.drillFocusedFormulaId).length
+      } 道原子题）`;
+    }
+  } else {
+    focusedBar?.classList.add("hidden");
+  }
+
   let list = STATE.drills.filter((d) => {
+    if (STATE.drillFocusedFormulaId && d.formula_id !== STATE.drillFocusedFormulaId) return false;
+    const tier = d.practice_tier || "pure_memory";
+    if (STATE.drillTierFilter !== "ALL" && tier !== STATE.drillTierFilter) return false;
     if (STATE.drillTypeFilter !== "ALL" && d.drill_type !== STATE.drillTypeFilter) return false;
     if (STATE.drillSubFilter !== "ALL" && d.subject !== STATE.drillSubFilter) return false;
     if (STATE.drillCatFilter === "formula" && d.item_category === "concept") return false;
     if (STATE.drillCatFilter === "concept" && d.item_category !== "concept") return false;
     return true;
   });
+
+  // 若当前题型在当前轨道下无匹配题（例如在「代入小计算」下点了「正误火眼金睛」），自动放宽题型筛选并提示
+  if (list.length === 0 && STATE.drillTypeFilter !== "ALL") {
+    STATE.drillTypeFilter = "ALL";
+    document.querySelectorAll("#drill-type-pills .pill").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-dtype") === "ALL");
+    });
+    list = STATE.drills.filter((d) => {
+      if (STATE.drillFocusedFormulaId && d.formula_id !== STATE.drillFocusedFormulaId) return false;
+      const tier = d.practice_tier || "pure_memory";
+      if (STATE.drillTierFilter !== "ALL" && tier !== STATE.drillTierFilter) return false;
+      if (STATE.drillSubFilter !== "ALL" && d.subject !== STATE.drillSubFilter) return false;
+      if (STATE.drillCatFilter === "formula" && d.item_category === "concept") return false;
+      if (STATE.drillCatFilter === "concept" && d.item_category !== "concept") return false;
+      return true;
+    });
+  }
 
   // 按关联公式的综合权重优先排序（带适度随机）
   list.sort((a, b) => {
@@ -2277,7 +2354,13 @@ function renderCurrentDrillItem() {
   const d = STATE.drillQueue[STATE.drillIndex];
   const area = document.getElementById("drill-interactive-area");
   const fbBox = document.getElementById("drill-feedback-box");
-  if (!d || !area) return;
+  if (!area) return;
+  if (!d) {
+    document.getElementById("drill-prompt-box").innerHTML = `<div class="empty-hint">当前筛选条件下暂无微练习题，请切换顶部双轨模式或筛选条件。</div>`;
+    area.innerHTML = "";
+    fbBox?.classList.add("hidden");
+    return;
+  }
 
   STATE.drillCurrentAnswered = false;
   fbBox?.classList.add("hidden");
@@ -2288,6 +2371,24 @@ function renderCurrentDrillItem() {
     true_false: "⚡ 易错结论火眼金睛 (正误+亮反例)",
     match_pair: "🔗 概念-公式/等价条件速配连连看"
   };
+
+  // 双轨模式徽章 + 原子级细分标签 atomic_tag 小徽章
+  const tierBadge = document.getElementById("drill-tier-badge");
+  if (tierBadge) {
+    const isApply = d.practice_tier === "quick_apply";
+    tierBadge.textContent = isApply ? "🧮 公式代入小计算" : "⚡ 碎片秒刷";
+    tierBadge.className = isApply ? "badge badge-blue" : "badge badge-indigo";
+  }
+
+  const atomicBadge = document.getElementById("drill-atomic-tag-badge");
+  if (atomicBadge) {
+    if (d.atomic_tag) {
+      atomicBadge.classList.remove("hidden");
+      atomicBadge.textContent = `🏷️ ${d.atomic_tag}`;
+    } else {
+      atomicBadge.classList.add("hidden");
+    }
+  }
 
   document.getElementById("drill-type-badge").textContent = typeNames[d.drill_type] || d.drill_type;
   document.getElementById("drill-subject-badge").textContent = `${d.subject} · ${d.chapter_name}`;
@@ -2303,11 +2404,16 @@ function renderCurrentDrillItem() {
     return;
   }
 
-  // 单选或正误二选一
-  const opts = d.options || {};
+  // 动态适配 2 选 1 (仅有 A/B) 与 4 选 1 (A/B/C/D)，彻底过滤掉空的选项按钮！
+  const rawOpts = d.options || {};
+  const validEntries = Object.entries(rawOpts).filter(
+    ([, val]) => val !== null && val !== undefined && String(val).trim() !== ""
+  );
+  const isTwoChoice = validEntries.length === 2;
+
   area.innerHTML = `
-    <div class="q-options-list">
-      ${Object.entries(opts)
+    <div class="q-options-list ${isTwoChoice ? "two-choice-grid" : ""}">
+      ${validEntries
         .map(
           ([k, val]) => `
         <button type="button" class="option-item" data-drill-opt="${escapeHtml(k)}">

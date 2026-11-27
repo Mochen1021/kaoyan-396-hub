@@ -652,7 +652,7 @@
           </div>
           <div class="formulas-quick-btns">
             <button id="open-flashcard-modal-btn" class="btn btn-secondary">🟣 沉浸翻卡速背模式</button>
-            <button id="jump-to-drills-btn" class="btn btn-primary">⚡ 进入实战辨析工坊 (255题) →</button>
+            <button id="jump-to-drills-btn" class="btn btn-primary">⚡ 进入实战辨析工坊 (456题) →</button>
           </div>
         </div>
 
@@ -710,8 +710,8 @@
       <div class="card drills-header-card">
         <div class="drills-top-row">
           <div>
-            <h2>⚡ 公式与概念实战辨析工坊（5–15 秒/题 · 告别干背！）</h2>
-            <p class="card-desc">内置 255 道核验离线辨析题（0延迟秒刷）+ AI 实时针对薄弱点出题双引擎，答题表现实时反哺公式与题目综合权重</p>
+            <h2>⚡ 公式与概念实战辨析工坊（双轨原子化 456 题 · 告别干背！）</h2>
+            <p class="card-desc">内置 456 道双轨原子级核验微练习（341 题碎片秒刷 + 115 题公式代入小计算）+ AI 实时针对薄弱点出题，答题表现实时反哺综合权重</p>
           </div>
           <div class="drill-streak-box">
             <div class="streak-pill">
@@ -725,14 +725,39 @@
           </div>
         </div>
 
+        <!-- 醒目双轨模式切换栏 (默认选中第一项 pure_memory) -->
+        <div class="drill-tier-switcher" id="drill-tier-tabs" role="tablist" aria-label="双轨实战模式切换">
+          <button type="button" class="tier-tab active" data-dtier="pure_memory">
+            <span class="tier-tab-title">⚡ 碎片秒刷（纯公式/口诀/概念）</span>
+            <small id="tier-count-pure">341 题 · 0具体数字运算 · 5秒秒判</small>
+          </button>
+          <button type="button" class="tier-tab" data-dtier="quick_apply">
+            <span class="tier-tab-title">🧮 公式代入小计算（带具体数）</span>
+            <small id="tier-count-apply">115 题 · 轻量代入求值 · 练手感</small>
+          </button>
+          <button type="button" class="tier-tab" data-dtier="ALL">
+            <span class="tier-tab-title">🔀 混合全练</span>
+            <small id="tier-count-all">全部 456 题综合随机</small>
+          </button>
+        </div>
+
+        <!-- 单张公式大表专项拆考提示条（当点击某张卡片的「⚡ 逐条拆开考我」时展示） -->
+        <div id="drill-focused-formula-bar" class="drill-focused-formula-bar hidden">
+          <div class="focused-bar-left">
+            <span class="badge badge-purple">🎯 单表拆碎专项特训中</span>
+            <strong id="drill-focused-formula-title"></strong>
+          </div>
+          <button type="button" id="drill-exit-focused-btn" class="btn btn-xs btn-secondary">✕ 退出单表专项 · 恢复全库抽题</button>
+        </div>
+
         <!-- 题型与范围筛选 -->
         <div class="drills-toolbar">
           <div class="pill-group" id="drill-type-pills">
-            <button class="pill active" data-dtype="ALL">🎯 四大题型混合实战 (255)</button>
-            <button class="pill" data-dtype="error_spot">🔍 公式与充要条件找茬单选 (87)</button>
-            <button class="pill" data-dtype="fill_choice">🧩 关键项/前提条件挖空点选 (77)</button>
-            <button class="pill" data-dtype="true_false">⚡ 易错结论火眼金睛+亮反例 (62)</button>
-            <button class="pill" data-dtype="match_pair">🔗 概念-公式等价条件连连看 (29)</button>
+            <button class="pill active" data-dtype="ALL">🎯 全部题型</button>
+            <button class="pill" data-dtype="fill_choice">🧩 关键项/条件挖空点选</button>
+            <button class="pill" data-dtype="true_false">⚡ 易错结论火眼金睛+亮反例</button>
+            <button class="pill" data-dtype="error_spot">🔍 公式与充要条件找茬单选</button>
+            <button class="pill" data-dtype="match_pair">🔗 概念-公式等价条件连连看</button>
           </div>
 
           <div class="drills-filter-right">
@@ -759,7 +784,9 @@
         <div class="card drill-stage-card" id="drill-stage-card">
           <div class="drill-meta-header">
             <div class="drill-badges">
-              <span class="badge badge-indigo" id="drill-type-badge">🔍 找茬单选</span>
+              <span class="badge badge-indigo" id="drill-tier-badge">⚡ 碎片秒刷</span>
+              <span class="badge badge-purple" id="drill-atomic-tag-badge">🏷️ 核心考点</span>
+              <span class="badge badge-neutral" id="drill-type-badge">🔍 找茬单选</span>
               <span class="badge badge-neutral" id="drill-subject-badge">微积分</span>
               <span class="badge badge-neutral" id="drill-cat-badge">易混概念</span>
               <span class="text-muted" id="drill-progress-label">1 / 20</span>
