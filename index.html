@@ -293,7 +293,13 @@
           </button>
         </div>
 
-        <!-- 多维筛选器面板 -->
+        <!-- 多维筛选器面板（移动端支持一键折叠收起，不挡题面） -->
+        <div class="mobile-filter-toggle-row">
+          <button type="button" id="mobile-toggle-filters-btn" class="btn btn-sm btn-secondary">
+            <span>🎛️ 展开/收起题库筛选条件</span>
+            <span id="mobile-filter-summary-badge" class="badge badge-indigo">点击切换</span>
+          </button>
+        </div>
         <div id="practice-filters-bar" class="practice-filters-bar">
           <div class="filter-group">
             <label>书目</label>
@@ -865,7 +871,7 @@
     </section>
   </main>
 
-  <!-- ================= 4. 手机端拇指友好底部导航栏 ================= -->
+  <!-- ================= 4. 手机端拇指友好底部导航栏 (6大核心模块全覆盖) ================= -->
   <nav id="mobile-bottom-nav" class="mobile-bottom-nav" aria-label="移动端底部导航">
     <button class="m-nav-item active" data-nav="dashboard">
       <span class="m-icon">📊</span>
@@ -876,16 +882,20 @@
       <span class="m-text">刷题台</span>
     </button>
     <button class="m-nav-item" data-nav="formulas">
-      <span class="m-icon">🟣</span>
-      <span class="m-text">公式闪卡</span>
+      <span class="m-icon">📚</span>
+      <span class="m-text">公式库</span>
     </button>
     <button class="m-nav-item" data-nav="drills">
       <span class="m-icon">⚡</span>
-      <span class="m-text">实战辨析</span>
+      <span class="m-text">辨析练</span>
+    </button>
+    <button class="m-nav-item" data-nav="knowledge">
+      <span class="m-icon">🧭</span>
+      <span class="m-text">讲义</span>
     </button>
     <button class="m-nav-item" data-nav="ai-hub">
       <span class="m-icon">🤖</span>
-      <span class="m-text">AI总结</span>
+      <span class="m-text">AI诊断</span>
     </button>
   </nav>
 

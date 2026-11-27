@@ -2618,20 +2618,27 @@ kbd {
   animation: fadeIn 0.2s ease;
 }
 
-/* ================= 12. 手机端底部导航与响应式适配 ================= */
+/* ================= 12. 手机端底部导航与全方位深度移动端适配 ================= */
+.mobile-filter-toggle-row {
+  display: none;
+}
+
 .mobile-bottom-nav {
   display: none;
   position: fixed;
   bottom: 0;
   left: 0;
   right: 0;
-  height: 60px;
+  height: calc(58px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   background: var(--bg-glass);
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   border-top: 1px solid var(--border-hairline);
-  z-index: 150;
+  z-index: 1500;
   justify-content: space-around;
   align-items: center;
+  box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.04);
 }
 
 .m-nav-item {
@@ -2642,18 +2649,28 @@ kbd {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.15rem;
-  font-size: 0.7rem;
+  justify-content: center;
+  gap: 0.12rem;
+  font-size: 0.68rem;
   font-weight: 600;
   cursor: pointer;
+  flex: 1;
+  height: 100%;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .m-nav-item.active {
   color: var(--accent-primary);
 }
 
+.m-nav-item.active .m-icon {
+  transform: translateY(-1px) scale(1.08);
+}
+
 .m-icon {
   font-size: 1.15rem;
+  line-height: 1.1;
+  transition: transform 0.15s ease;
 }
 
 @media (max-width: 1100px) {
@@ -2668,34 +2685,595 @@ kbd {
   }
 }
 
+/* 针对手机竖屏与移动模式的全方位精修适配 */
 @media (max-width: 768px), (max-device-width: 768px) {
+  html,
+  body {
+    overflow-x: hidden;
+    font-size: 14.5px;
+    -webkit-text-size-adjust: 100%;
+  }
+
   .main-nav {
-    display: none;
+    display: none !important;
   }
 
   .mobile-bottom-nav {
-    display: flex;
+    display: flex !important;
   }
 
-  .kpi-strip,
-  .practice-mode-tabs,
-  .schedule-actions-grid,
-  .form-grid,
-  .formulas-grid,
-  .kp-list-grid,
-  .match-pair-grid {
-    grid-template-columns: 1fr;
+  /* 1. 顶部栏精简防挤压 */
+  .topbar {
+    height: 52px;
+    padding: 0 0.75rem;
+    gap: 0.4rem;
   }
 
+  .topbar-left {
+    gap: 0.5rem;
+  }
+
+  .logo-mark {
+    width: 30px;
+    height: 30px;
+    font-size: 0.85rem;
+    border-radius: 8px;
+  }
+
+  .logo-title {
+    font-size: 0.86rem;
+    max-width: 135px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .logo-sub {
+    font-size: 0.68rem;
+  }
+
+  .topbar-right {
+    gap: 0.35rem;
+  }
+
+  /* 手机端隐藏设备下拉切换框或极简化，腾出空间给状态灯和设置按钮 */
+  .device-mode-select-wrap {
+    display: none;
+  }
+
+  .sync-pill {
+    padding: 0.25rem 0.55rem;
+    font-size: 0.72rem;
+    max-width: 128px;
+  }
+
+  .sync-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .icon-btn {
+    width: 33px;
+    height: 33px;
+    font-size: 0.92rem;
+    border-radius: 8px;
+  }
+
+  /* 2. 主容器与通用卡片呼吸感 */
   .app-main {
-    padding: 0.85rem 0.85rem 5.2rem;
+    padding: 0.65rem 0.65rem calc(74px + env(safe-area-inset-bottom, 0px));
+    width: 100%;
+    overflow-x: hidden;
+  }
+
+  .card {
+    padding: 0.95rem 0.9rem;
+    border-radius: 12px;
+  }
+
+  .card-title-row h2 {
+    font-size: 0.96rem;
+  }
+
+  .card-desc {
+    font-size: 0.78rem;
+    margin-bottom: 0.75rem;
+  }
+
+  /* 3. 启动解锁屏手机适配 */
+  .lock-screen {
+    padding: 1rem;
+  }
+
+  .lock-card {
+    padding: 1.5rem 1.2rem;
+  }
+
+  .pwd-input-wrap {
+    flex-direction: column;
+  }
+
+  .pwd-input-wrap .btn {
+    width: 100%;
+    padding: 0.68rem;
+  }
+
+  /* 4. 战况驾驶舱手机紧凑网格 */
+  .dashboard-hero-grid {
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .countdown-main {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 0.35rem 0 0.85rem;
+  }
+
+  .countdown-days {
+    font-size: 2.35rem;
+  }
+
+  .today-metrics {
+    width: 100%;
+    justify-content: space-between;
+    background: var(--bg-elevated);
+    padding: 0.55rem 0.75rem;
+    border-radius: 10px;
+    gap: 0.5rem;
+  }
+
+  .metric-item {
+    align-items: center;
+    flex: 1;
+  }
+
+  .metric-val {
+    font-size: 1.12rem;
+  }
+
+  .metric-lbl {
+    font-size: 0.7rem;
+  }
+
+  .four-color-legend {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.35rem;
+  }
+
+  .legend-chip {
+    font-size: 0.7rem;
+    padding: 0.22rem 0.45rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .schedule-actions-grid {
+    grid-template-columns: 1fr;
+    gap: 0.65rem;
+  }
+
+  .schedule-task-box .btn {
+    width: 100%;
+  }
+
+  .task-btn-group {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+
+  /* KPI Strip 改为 2x2 紧凑宫格，不再单列拖长 */
+  .kpi-strip {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0.6rem;
+    margin-bottom: 0.85rem;
+  }
+
+  .kpi-card {
+    padding: 0.75rem 0.8rem;
+  }
+
+  .kpi-num {
+    font-size: 1.3rem;
+  }
+
+  .kpi-title {
+    font-size: 0.78rem;
+  }
+
+  .kpi-sub {
+    font-size: 0.68rem;
+  }
+
+  .heatmap-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem;
+  }
+
+  .heatmap-cell {
+    padding: 0.65rem 0.7rem;
+  }
+
+  .hm-chapter-title {
+    font-size: 0.8rem;
+  }
+
+  .hm-stats-row {
+    font-size: 0.68rem;
+    flex-wrap: wrap;
+    gap: 0.2rem;
+  }
+
+  /* 5. 沉浸刷题台手机端深度优化 */
+  .practice-mode-tabs {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0.45rem;
+    margin-bottom: 0.65rem;
+  }
+
+  .mode-tab {
+    padding: 0.5rem 0.65rem;
+  }
+
+  .mode-tab span {
+    font-size: 0.8rem;
+  }
+
+  .mode-tab small {
+    font-size: 0.68rem;
+  }
+
+  /* 手机端默认收起冗长的 7 个下拉筛选框，点按钮再展开 */
+  .mobile-filter-toggle-row {
+    display: block;
+    margin-top: 0.35rem;
+  }
+
+  .mobile-filter-toggle-row .btn {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .practice-filters-bar {
+    display: none;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+    margin-top: 0.65rem;
+  }
+
+  .practice-filters-bar.mobile-expanded {
+    display: grid;
+  }
+
+  .filter-group {
+    min-width: 0;
+  }
+
+  .filter-actions {
+    grid-column: 1 / -1;
+  }
+
+  .filter-actions .btn {
+    width: 100%;
+  }
+
+  /* 题目元信息条与题干 */
+  .q-meta-bar {
+    gap: 0.45rem;
+    padding-bottom: 0.65rem;
+    margin-bottom: 0.8rem;
+  }
+
+  .q-meta-left,
+  .q-meta-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .q-stem-content {
+    font-size: 1rem;
+    line-height: 1.75;
+    overflow-x: auto;
+  }
+
+  .option-item {
+    padding: 0.65rem 0.75rem;
+    gap: 0.65rem;
+    border-radius: 10px;
+  }
+
+  .option-key {
+    width: 28px;
+    height: 28px;
+    font-size: 0.82rem;
+  }
+
+  .option-tex {
+    font-size: 0.94rem;
+    overflow-x: auto;
+  }
+
+  /* 底部快捷标记与上一题/提交/下一题拇指大按钮布局 */
+  .q-action-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.65rem;
+  }
+
+  .q-quick-toggles {
+    display: grid;
+    grid-template-columns: 1.2fr 0.8fr 1fr;
+    gap: 0.35rem;
+  }
+
+  .chip-btn {
+    padding: 0.42rem 0.35rem;
+    font-size: 0.72rem;
+    text-align: center;
+    justify-content: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .q-nav-buttons {
+    display: grid;
+    grid-template-columns: 1fr 1.35fr 1fr;
+    gap: 0.45rem;
+    width: 100%;
+  }
+
+  .q-nav-buttons .btn {
+    width: 100%;
+    padding: 0.6rem 0.4rem;
+    font-size: 0.84rem;
+  }
+
+  /* 复盘抽屉与追加心得 */
+  .review-result-banner {
+    padding: 0.75rem 0.85rem;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .review-ai-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.4rem;
+  }
+
+  .review-ai-actions .btn {
+    width: 100%;
+    font-size: 0.74rem;
+    padding: 0.45rem 0.35rem;
+  }
+
+  .add-custom-note-box {
+    flex-direction: column;
+  }
+
+  .add-custom-note-box .btn {
+    width: 100%;
+  }
+
+  /* 6. 全量公式库与讲义库横向滑动胶囊 & 零溢出卡片 */
+  .formulas-top-row {
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+
+  .formulas-quick-btns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+
+  .formulas-quick-btns .btn {
+    width: 100%;
+    font-size: 0.76rem;
+    padding: 0.45rem 0.4rem;
+  }
+
+  .formulas-controls-grid {
+    grid-template-columns: 1fr;
+    gap: 0.55rem;
+  }
+
+  /* 胶囊筛选栏在手机上改为单行丝滑横向滚动，不占半屏高度 */
+  .view-switch-pills,
+  .pill-group {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 0.2rem;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    max-width: 100%;
+  }
+
+  .view-switch-pills::-webkit-scrollbar,
+  .pill-group::-webkit-scrollbar {
+    display: none;
+  }
+
+  .view-switch-pills .seg-btn,
+  .pill-group .pill {
+    flex-shrink: 0;
+  }
+
+  .formulas-grid,
+  .kp-list-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+
+  .formula-card,
+  .kp-card {
+    padding: 0.9rem;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .fc-card-head {
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+
+  .fc-card-foot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .fc-card-foot > div {
+    display: grid !important;
+    grid-template-columns: 1fr 1.3fr;
+    width: 100%;
+  }
+
+  .kp-search-input {
+    max-width: 100%;
+    width: 100%;
+  }
+
+  /* 7. 实战辨析工坊手机端适配 */
+  .drills-top-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.6rem;
+  }
+
+  .drill-streak-box {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.45rem;
+  }
+
+  .streak-pill {
+    justify-content: center;
+    font-size: 0.76rem;
+    padding: 0.3rem 0.5rem;
+  }
+
+  .drills-filter-right {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.45rem;
+  }
+
+  #drill-ai-generate-btn {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  /* 速配连连看在手机上保持左右双列紧凑对照 */
+  .match-pair-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem;
+  }
+
+  .match-card-btn {
+    padding: 0.5rem 0.55rem;
+    font-size: 0.82rem;
+    min-height: 48px;
+    overflow-x: auto;
+  }
+
+  .drill-footer-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .drill-nav-btns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+
+  /* 8. 弹窗、底部抽屉、翻卡与设置面板手机端 Bottom-Sheet 化 */
+  .modal-backdrop {
+    padding: 0.5rem;
+    align-items: flex-end;
+  }
+
+  .modal-dialog {
+    max-height: 92vh;
+    border-radius: 16px 16px 12px 12px;
+  }
+
+  .modal-header {
+    padding: 0.85rem 1rem;
+  }
+
+  .modal-header h3 {
+    font-size: 0.95rem;
+  }
+
+  .modal-body {
+    padding: 0.9rem 1rem;
+  }
+
+  .modal-footer {
+    padding: 0.75rem 1rem;
+  }
+
+  .fc-footer {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.45rem;
+  }
+
+  #fc-flip-btn {
+    grid-column: 1 / -1;
+    order: -1;
+  }
+
+  .form-grid {
+    grid-template-columns: 1fr;
+    gap: 0.7rem;
+  }
+
+  .settings-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 0.25rem;
+  }
+
+  .settings-tabs .seg-btn {
+    flex-shrink: 0;
+  }
+
+  .settings-action-row {
+    flex-direction: column;
+  }
+
+  .settings-action-row .btn {
+    width: 100%;
+  }
+
+  /* AI 侧边追问抽屉在手机端留出底部安全区 */
+  .side-drawer {
+    max-width: 100%;
+    z-index: 2100;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .toast-container {
+    left: 0.75rem;
+    right: 0.75rem;
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
   }
 }
 
 html[data-active-device="mobile"] .main-nav {
-  display: none;
+  display: none !important;
 }
 
 html[data-active-device="mobile"] .mobile-bottom-nav {
-  display: flex;
+  display: flex !important;
 }

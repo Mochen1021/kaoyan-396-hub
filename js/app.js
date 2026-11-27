@@ -669,7 +669,16 @@ function initPracticeEvents() {
 
   document.getElementById("pf-apply-btn")?.addEventListener("click", () => {
     buildPracticeQueue(STATE.practiceMode);
+    if (window.innerWidth <= 768) {
+      document.getElementById("practice-filters-bar")?.classList.remove("mobile-expanded");
+    }
     showToast(`✅ 已按筛选条件生成 ${STATE.practiceQueue.length} 道题单`);
+  });
+
+  // 移动端一键折叠/展开刷题台多维筛选栏
+  document.getElementById("mobile-toggle-filters-btn")?.addEventListener("click", () => {
+    const bar = document.getElementById("practice-filters-bar");
+    bar?.classList.toggle("mobile-expanded");
   });
 
   // 模拟卷控制按钮
