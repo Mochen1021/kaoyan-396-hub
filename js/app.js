@@ -672,16 +672,16 @@ function initPracticeEvents() {
 
   document.getElementById("pf-apply-btn")?.addEventListener("click", () => {
     buildPracticeQueue(STATE.practiceMode);
-    if (window.innerWidth <= 768) {
-      document.getElementById("practice-filters-bar")?.classList.remove("mobile-expanded");
-    }
-    showToast(`✅ 已按筛选条件生成 ${STATE.practiceQueue.length} 道题单`);
+    document.getElementById("practice-filters-bar")?.classList.remove("filters-open");
+    showToast(`✅ 已生成 ${STATE.practiceQueue.length} 道题单`);
   });
 
-  // 移动端一键折叠/展开刷题台多维筛选栏
+  // 一键折叠/展开刷题台多维筛选栏（默认收起，不占屏幕）
   document.getElementById("mobile-toggle-filters-btn")?.addEventListener("click", () => {
     const bar = document.getElementById("practice-filters-bar");
-    bar?.classList.toggle("mobile-expanded");
+    const isOpen = bar?.classList.toggle("filters-open");
+    const badge = document.getElementById("mobile-filter-summary-badge");
+    if (badge) badge.textContent = isOpen ? "收起筛选 ▲" : "展开筛选 ▼";
   });
 
   // 模拟卷控制按钮
@@ -1973,71 +1973,61 @@ function renderSingleFormulaCardHtml(f) {
     <article class="formula-card ${catInfo.cls}">
       <div class="fc-card-head">
         <div class="fc-title-area">
-          <div style="display:flex;gap:0.35rem;flex-wrap:wrap;align-items:center;">
+          <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
             <span class="badge ${catInfo.badge}">${catInfo.label}</span>
             <span class="badge badge-neutral">${escapeHtml(f.subject)} · ${escapeHtml(f.chapter_name)}</span>
+            <span class="badge badge-indigo">🔥 考频 ${f.freq_in_800 || 0}</span>
+            ${forgetCnt > 0 ? `<span class="badge badge-red">🚨 错忘 ${forgetCnt}</span>` : ""}
           </div>
-          <h3>${escapeHtml(f.name)}</h3>
+          <h3 class="fc-big-title">${escapeHtml(f.name)}</h3>
         </div>
         <div class="fc-data-badges">
           ${
             atomicDrillCount > 0
-              ? `<button type="button" class="btn btn-xs btn-indigo atomic-quiz-me-btn" data-drill-formula="${escapeHtml(f.formula_id)}" title="把这张表拆碎后的所有原子题打包逐条单考">⚡ 逐条拆开考我（${atomicDrillCount} 题）</button>`
+              ? `<button type="button" class="btn btn-sm btn-primary atomic-quiz-me-btn" data-drill-formula="${escapeHtml(f.formula_id)}">⚡ 拆开考我 (${atomicDrillCount}题)</button>`
               : ""
           }
-          <span class="badge badge-indigo" title="在800题与解析中实际出现的频次">🔥 800题出现 ${f.freq_in_800 || 0} 次</span>
-          <span class="badge badge-red" title="紫笔遗忘+红笔错题+辨析答错次数">🚨 错/忘 ${forgetCnt} 次</span>
-          <span class="badge badge-purple">⚖️ ${curW}</span>
+          ${
+            relCount > 0
+              ? `<button type="button" class="btn btn-sm btn-secondary" data-penetrate-formula="${escapeHtml(f.formula_id)}">🎯 刷原题 (${relCount})</button>`
+              : ""
+          }
         </div>
       </div>
 
+      <!-- 核心大公式直接醒目展示 -->
       <div class="fc-latex-box math-prose">${renderFormulaLatex(f.latex, true)}</div>
 
       ${
         f.plot_img
           ? `<div class="fc-plot-box">
                <img data-lazy-plot="${escapeHtml(f.plot_img)}" alt="${escapeHtml(f.name)} 规范标尺函数图" />
-               <div class="text-muted" style="font-size:0.74rem;margin-top:0.25rem;">📈 规范带刻度标尺高清函数图（点击可全屏放大）</div>
              </div>`
           : ""
       }
 
       ${
-        f.symbol_glossary_md
-          ? `<div class="fc-detail-row math-prose"><strong>🔣 符号与定义拆解：</strong>${renderMathAndMarkdown(f.symbol_glossary_md)}</div>`
-          : ""
-      }
-      ${
-        f.conditions_md
-          ? `<div class="fc-detail-row math-prose"><strong>📌 适用前提条件：</strong>${renderMathAndMarkdown(f.conditions_md)}</div>`
-          : ""
-      }
-      ${
         f.common_traps_md
-          ? `<div class="fc-detail-row row-trap math-prose"><strong>⚠️ 易混对比与高频陷阱：</strong>${renderMathAndMarkdown(f.common_traps_md)}</div>`
+          ? `<div class="fc-detail-row row-trap math-prose"><strong>⚠️ 避坑重点：</strong>${renderMathAndMarkdown(f.common_traps_md)}</div>`
           : ""
       }
       ${
         f.counterexamples_md
-          ? `<div class="fc-detail-row row-counter math-prose"><strong>⚡ 一秒击穿经典反例：</strong>${renderMathAndMarkdown(f.counterexamples_md)}</div>`
+          ? `<div class="fc-detail-row row-counter math-prose"><strong>⚡ 秒杀反例：</strong>${renderMathAndMarkdown(f.counterexamples_md)}</div>`
           : ""
       }
 
-      <div class="fc-card-foot">
-        <span class="text-muted" style="font-size:0.75rem;">来源：${escapeHtml(f.source_type || "讲义与四色笔记")}</span>
-        <div style="display:flex;gap:0.4rem;">
-          ${
-            atomicDrillCount > 0
-              ? `<button type="button" class="btn btn-xs btn-secondary" data-drill-formula="${escapeHtml(f.formula_id)}">⚡ 拆开考我 (${atomicDrillCount}题)</button>`
-              : ""
-          }
-          ${
-            relCount > 0
-              ? `<button type="button" class="btn btn-xs btn-primary" data-penetrate-formula="${escapeHtml(f.formula_id)}">🎯 穿透刷关联原题 (${relCount}题) →</button>`
-              : ""
-          }
-        </div>
-      </div>
+      ${
+        f.conditions_md || f.symbol_glossary_md
+          ? `<details class="fc-more-details">
+               <summary>📖 展开适用条件与符号说明</summary>
+               <div class="fc-more-body math-prose">
+                 ${f.conditions_md ? `<div><strong>📌 适用条件：</strong>${renderMathAndMarkdown(f.conditions_md)}</div>` : ""}
+                 ${f.symbol_glossary_md ? `<div style="margin-top:0.4rem;"><strong>🔣 符号拆解：</strong>${renderMathAndMarkdown(f.symbol_glossary_md)}</div>` : ""}
+               </div>
+             </details>`
+          : ""
+      }
     </article>
   `;
 }
