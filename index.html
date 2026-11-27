@@ -1,0 +1,1153 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-device="auto">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="theme-color" content="#F8F7F4" id="meta-theme-color" />
+  <title>396 经综数学 · 个人大数据三端互通复习台</title>
+
+  <!-- KaTeX 0.16.11 -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+
+  <!-- Google Fonts: Inter & Noto Serif SC & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+  <!-- ================= 1. 启动密码门禁解锁屏 ================= -->
+  <div id="lock-screen" class="lock-screen" aria-hidden="false">
+    <div class="lock-card">
+      <div class="lock-brand">
+        <div class="brand-emblem">∫<sub>396</sub></div>
+        <div class="brand-meta">
+          <h1>396 经济类联考数学 · 个人大数据复习台</h1>
+          <p>微积分 · 线性代数 · 概率论 | 四色笔记时间轴 &amp; 动态权重引擎</p>
+        </div>
+      </div>
+
+      <form id="unlock-form" class="unlock-form" autocomplete="off">
+        <label for="unlock-pwd-input" class="field-label">启动解锁密码</label>
+        <div class="pwd-input-wrap">
+          <input
+            type="password"
+            id="unlock-pwd-input"
+            class="input-control pwd-input"
+            placeholder="请输入 6 位启动解锁密码"
+            inputmode="numeric"
+            required
+            autofocus
+          />
+          <button type="submit" class="btn btn-primary">解锁进入</button>
+        </div>
+        <div class="unlock-options">
+          <label class="checkbox-label">
+            <input type="checkbox" id="unlock-remember" checked />
+            <span>在此设备记住解锁状态</span>
+          </label>
+          <span class="security-hint">🔒 加盐 SHA-256 校验 · 公开库零教材数据</span>
+        </div>
+        <div id="unlock-error" class="unlock-error" role="alert"></div>
+      </form>
+
+      <div class="lock-footer">
+        <span>三端互通架构：公开纯外壳 (`kaoyan-396-hub`) + 私有全数据 (`kaoyan-396-data`)</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 2. 顶部全局导航栏 ================= -->
+  <header id="app-topbar" class="topbar">
+    <div class="topbar-left">
+      <div class="logo-area" id="logo-home-btn" title="返回战况驾驶舱">
+        <span class="logo-mark">∫<sub>396</sub></span>
+        <div class="logo-text">
+          <span class="logo-title">396 经综数学复习台</span>
+          <span class="logo-sub" id="topbar-countdown-pill">距考研 -- 天</span>
+        </div>
+      </div>
+
+      <!-- 主模块导航 (PC / iPad 顶栏显示，手机端移至底栏) -->
+      <nav class="main-nav" aria-label="主导航">
+        <button class="nav-tab active" data-nav="dashboard">
+          <span class="nav-icon">📊</span>
+          <span class="nav-label">战况驾驶舱</span>
+        </button>
+        <button class="nav-tab" data-nav="practice">
+          <span class="nav-icon">🎯</span>
+          <span class="nav-label">沉浸刷题台</span>
+        </button>
+        <button class="nav-tab" data-nav="formulas">
+          <span class="nav-icon">📚</span>
+          <span class="nav-label">公式与易混概念</span>
+        </button>
+        <button class="nav-tab" data-nav="drills">
+          <span class="nav-icon">⚡</span>
+          <span class="nav-label">实战辨析工坊</span>
+        </button>
+        <button class="nav-tab" data-nav="knowledge">
+          <span class="nav-icon">🧭</span>
+          <span class="nav-label">讲义题型融合</span>
+        </button>
+        <button class="nav-tab" data-nav="ai-hub">
+          <span class="nav-icon">🤖</span>
+          <span class="nav-label">AI 诊断总结</span>
+        </button>
+      </nav>
+    </div>
+
+    <div class="topbar-right">
+      <!-- 同步状态指示器 -->
+      <button id="sync-status-btn" class="sync-pill" title="点击查看或立即触发 GitHub 私有库云同步">
+        <span class="sync-dot" id="sync-dot"></span>
+        <span class="sync-text" id="sync-status-text">检测数据源...</span>
+      </button>
+
+      <!-- 设备模式显式切换 -->
+      <div class="device-mode-select-wrap" title="设备交互模式切换（iPad模式启用 Apple Pencil 防误触手写草稿）">
+        <select id="device-mode-select" class="select-compact" aria-label="设备模式切换">
+          <option value="auto">🔄 自动识别设备</option>
+          <option value="pc">💻 电脑键鼠速刷</option>
+          <option value="ipad">📲 iPad Pencil 手写</option>
+          <option value="mobile">📱 手机单栏闪卡</option>
+        </select>
+      </div>
+
+      <!-- 主题切换 -->
+      <button id="theme-toggle-btn" class="icon-btn" title="切换 浅色护眼纸感 / 深夜暗黑专注 主题" aria-label="切换主题">
+        <span id="theme-icon">☀️</span>
+      </button>
+
+      <!-- 设置与云同步配置 -->
+      <button id="open-settings-btn" class="icon-btn" title="云端仓库 Token、AI 助教、动态权重与密码设置" aria-label="打开设置">
+        ⚙️
+      </button>
+    </div>
+  </header>
+
+  <!-- ================= 3. 主内容视图容器 ================= -->
+  <main id="app-main" class="app-main">
+    <!-- 未配置私有源时的引导横幅 -->
+    <div id="datasource-banner" class="datasource-banner hidden">
+      <div class="banner-info">
+        <strong>🔗 尚未连接私人数据仓库 (`kaoyan-396-data`)</strong>
+        <span>由于公开站严格不含任何教材题库与手写图片，请绑定您的 GitHub 私有仓库 Token，或在本地开启预览模式加载 `dist_private/`。</span>
+      </div>
+      <div class="banner-actions">
+        <button id="banner-try-local-btn" class="btn btn-sm btn-secondary">📂 尝试加载本地 dist_private</button>
+        <button id="banner-open-sync-btn" class="btn btn-sm btn-primary">🔑 30秒绑定 GitHub 私有库</button>
+      </div>
+    </div>
+
+    <!-- ---------- 视图 1: 📊 战况驾驶舱 ---------- -->
+    <section id="view-dashboard" class="view-section active">
+      <div class="dashboard-hero-grid">
+        <!-- 倒计时与今日概览卡 -->
+        <div class="card hero-countdown-card">
+          <div class="hero-card-header">
+            <span class="badge badge-indigo">2027 考研冲刺 · 396 经济类联考</span>
+            <button id="edit-exam-date-btn" class="btn-link">目标日: <span id="exam-date-label">2026-12-20</span></button>
+          </div>
+          <div class="countdown-main">
+            <div class="countdown-number-box">
+              <span class="countdown-days" id="countdown-days-num">--</span>
+              <span class="countdown-unit">DAYS LEFT</span>
+            </div>
+            <div class="today-metrics">
+              <div class="metric-item">
+                <span class="metric-val" id="metric-today-q">0</span>
+                <span class="metric-lbl">今日已刷题</span>
+              </div>
+              <div class="metric-item">
+                <span class="metric-val" id="metric-today-acc">--%</span>
+                <span class="metric-lbl">今日正确率</span>
+              </div>
+              <div class="metric-item">
+                <span class="metric-val" id="metric-total-time">0m</span>
+                <span class="metric-lbl">累计专注时长</span>
+              </div>
+            </div>
+          </div>
+          <div class="four-color-legend">
+            <span class="legend-chip pen-black">⚫ 黑笔：补充公式/定理</span>
+            <span class="legend-chip pen-blue">🔵 蓝笔：初选思路</span>
+            <span class="legend-chip pen-purple">🟣 紫笔：启发与忘公式</span>
+            <span class="legend-chip pen-red">🔴 红笔：真实错题错因</span>
+          </div>
+        </div>
+
+        <!-- 今日智能排课卡片 -->
+        <div class="card smart-schedule-card">
+          <div class="card-title-row">
+            <h2>📅 今日智能攻坚排课</h2>
+            <span class="text-muted" id="schedule-date-str"></span>
+          </div>
+          <p class="card-desc">基于透明动态权重引擎（一刷红笔 +3 / 二刷再错 +4 / 紫笔忘公式 +2 / 重刷表现动态演化）自动为您生成今日最优复习队列：</p>
+          <div class="schedule-actions-grid">
+            <div class="schedule-task-box task-red">
+              <div class="task-meta">
+                <span class="task-badge">优先级 P0 · 动态降序</span>
+                <h3>🔴 今日必刷高权错题</h3>
+                <p>从 <strong id="stat-high-weight-pool">200</strong> 道红/紫笔高权题池中智能抽取 <strong>15 道</strong></p>
+              </div>
+              <button id="start-daily-err-btn" class="btn btn-primary">立即开刷 15 题 →</button>
+            </div>
+
+            <div class="schedule-task-box task-purple">
+              <div class="task-meta">
+                <span class="task-badge">碎片记忆 · 5-15秒/题</span>
+                <h3>🟣 今日遗忘公式与概念闪卡</h3>
+                <p>重点攻克高频考法与曾忘公式，今日推荐 <strong>8 张</strong> + 实战辨析</p>
+              </div>
+              <div class="task-btn-group">
+                <button id="start-daily-flashcard-btn" class="btn btn-secondary">翻卡速背 (8张)</button>
+                <button id="start-daily-drill-btn" class="btn btn-primary">实战找茬特训 →</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 全局资产统计与快捷模式入口 -->
+      <div class="kpi-strip">
+        <div class="kpi-card" data-quick-mode="all">
+          <div class="kpi-num" id="kpi-total-q">1,754</div>
+          <div class="kpi-title">全库总题量 (100%官方解析)</div>
+          <div class="kpi-sub">基础 + 800题一/二刷 + 强化</div>
+        </div>
+        <div class="kpi-card kpi-red" data-quick-mode="high_weight">
+          <div class="kpi-num" id="kpi-err-q">200</div>
+          <div class="kpi-title">🔴 高权错题总池</div>
+          <div class="kpi-sub">含二刷顽固题与隐性错题</div>
+        </div>
+        <div class="kpi-card kpi-purple" data-quick-mode="purple_only">
+          <div class="kpi-num" id="kpi-purple-q">147</div>
+          <div class="kpi-title">🟣 紫笔忘公式/启发题</div>
+          <div class="kpi-sub">点击直达紫笔专项复盘</div>
+        </div>
+        <div class="kpi-card kpi-indigo" data-quick-mode="mock_35">
+          <div class="kpi-num">35 题</div>
+          <div class="kpi-title">⏱️ 396 限时真题模拟卷</div>
+          <div class="kpi-sub">微积分21 + 线代7 + 概率7 (65min)</div>
+        </div>
+      </div>
+
+      <!-- 三科薄弱点热力图 & 书目进度双栏 -->
+      <div class="dashboard-main-grid">
+        <div class="card heatmap-card">
+          <div class="card-title-row">
+            <div>
+              <h2>🔥 三科章节薄弱点热力图</h2>
+              <p class="card-desc">点击任意章节即可一键开启该章错题或全题攻坚（颜色越暖代表平均动态权重与错题率越高）</p>
+            </div>
+            <div class="subject-filter-pills" id="heatmap-subject-tabs">
+              <button class="pill active" data-subject="ALL">全部三科</button>
+              <button class="pill" data-subject="微积分">微积分</button>
+              <button class="pill" data-subject="线性代数">线性代数</button>
+              <button class="pill" data-subject="概率论">概率论</button>
+            </div>
+          </div>
+          <div id="heatmap-container" class="heatmap-grid">
+            <!-- JS 动态渲染章节热力卡片 -->
+          </div>
+        </div>
+
+        <div class="card books-overview-card">
+          <div class="card-title-row">
+            <h2>📚 已导入书目与多轮进度总览</h2>
+            <span class="badge badge-neutral" id="catalog-version-badge">9 册合集</span>
+          </div>
+          <p class="card-desc">由 `catalog.json` 动态发现书目，未来新导入历年真题无需改前端代码即可自动加载：</p>
+          <div id="books-list-container" class="books-progress-list">
+            <!-- JS 动态渲染书目卡片 -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ---------- 视图 2: 🎯 396 沉浸式刷题台 ---------- -->
+    <section id="view-practice" class="view-section">
+      <!-- 顶部模式与多维筛选控制栏 -->
+      <div class="card practice-toolbar-card">
+        <div class="practice-mode-tabs" id="practice-mode-tabs">
+          <button class="mode-tab active" data-pmode="high_weight">
+            <span>🔴 高权错题攻坚</span>
+            <small>按动态权重降序</small>
+          </button>
+          <button class="mode-tab" data-pmode="filter_all">
+            <span>📚 全题/分组重刷</span>
+            <small>多维组合筛选</small>
+          </button>
+          <button class="mode-tab" data-pmode="mock_exam">
+            <span>⏱️ 396 限时模拟卷</span>
+            <small>35题 · 65分钟考纲比例</small>
+          </button>
+          <button class="mode-tab" data-pmode="tag_assault">
+            <span>🏷️ 错因/考点专项突击</span>
+            <small>按标签精准聚合</small>
+          </button>
+        </div>
+
+        <!-- 多维筛选器面板 -->
+        <div id="practice-filters-bar" class="practice-filters-bar">
+          <div class="filter-group">
+            <label>书目</label>
+            <select id="pf-book" class="select-control">
+              <option value="ALL">全部书目</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label>学科</label>
+            <select id="pf-subject" class="select-control">
+              <option value="ALL">全部学科</option>
+              <option value="微积分">微积分</option>
+              <option value="线性代数">线性代数</option>
+              <option value="概率论">概率论</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label>章节</label>
+            <select id="pf-chapter" class="select-control">
+              <option value="ALL">全部章节</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label>题组 / 题型</label>
+            <select id="pf-group" class="select-control">
+              <option value="ALL">全部题组</option>
+              <option value="题组A">800题 · 题组A</option>
+              <option value="题组B">800题 · 题组B (强化通关)</option>
+              <option value="不定积分百题特训">不定积分百题特训</option>
+              <option value="基础例题与习题">基础讲义例题与习题</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label>状态筛选</label>
+            <select id="pf-status" class="select-control">
+              <option value="ALL">全部状态</option>
+              <option value="error_or_purple">🔴 红笔错题 + 🟣 紫笔忘公式</option>
+              <option value="error_only">🔴 仅看红笔错题 (含一/二刷)</option>
+              <option value="pass2_error">🔥 二刷错题 / 顽固死敌</option>
+              <option value="purple_only">🟣 仅看紫笔遗忘公式/启发</option>
+              <option value="pass2_all">📘 二刷合订本 (334题)</option>
+              <option value="unpracticed">🆕 复习台尚未重刷</option>
+              <option value="starred">⭐ 已收藏题目</option>
+              <option value="mastered">✅ 已稳掌握题目</option>
+            </select>
+          </div>
+          <div class="filter-group" id="pf-tag-group" style="display:none;">
+            <label>专项考点 / 错因标签</label>
+            <select id="pf-tag" class="select-control">
+              <option value="ALL">选择考点或错因标签...</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label>排序</label>
+            <select id="pf-order" class="select-control">
+              <option value="weight_desc">⚖️ 动态权重降序 (含微随机)</option>
+              <option value="book_seq">📖 原书题号顺序</option>
+              <option value="random">🎲 完全随机乱序</option>
+            </select>
+          </div>
+          <div class="filter-actions">
+            <button id="pf-apply-btn" class="btn btn-primary">生成题单 (<span id="pf-match-count">0</span>)</button>
+          </div>
+        </div>
+
+        <!-- 396 限时模拟卷专属控制条 -->
+        <div id="mock-exam-bar" class="mock-exam-bar hidden">
+          <div class="mock-info">
+            <span class="badge badge-indigo">396 真实考纲配比：微积分 21 题 + 线性代数 7 题 + 概率论 7 题 = 35 题 (每题2分，满分70分)</span>
+            <label class="checkbox-label">
+              <input type="checkbox" id="mock-only-errors" />
+              <span>优先从高权错题/紫笔池中抽卷</span>
+            </label>
+          </div>
+          <div class="mock-timer-controls">
+            <div class="mock-countdown" id="mock-countdown-display">65:00</div>
+            <button id="mock-new-paper-btn" class="btn btn-secondary">🔄 重新组卷</button>
+            <button id="mock-submit-paper-btn" class="btn btn-primary">📤 交卷判分</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 模拟卷交卷报告弹窗/区域 -->
+      <div id="mock-report-card" class="card mock-report-card hidden"></div>
+
+      <!-- 主刷题工作区（支持 PC 单栏 / iPad 双栏手写草稿 / 侧边答题卡） -->
+      <div id="practice-workspace" class="practice-workspace">
+        <!-- 左侧/主栏：题目作答与三层复盘抽屉 -->
+        <div class="question-main-column">
+          <div class="card question-stage-card" id="question-stage-card">
+            <!-- 顶部元信息条 -->
+            <div class="q-meta-bar">
+              <div class="q-meta-left">
+                <span class="q-index-pill" id="q-index-pill">1 / 15</span>
+                <span class="q-book-badge" id="q-book-badge">800题</span>
+                <span class="q-code-badge" id="q-code-badge">#1</span>
+                <span class="q-group-badge" id="q-group-badge">题组A</span>
+                <span class="q-subject-badge" id="q-subject-badge">微积分 · 第一章</span>
+                <span class="q-weight-badge" id="q-weight-badge" title="透明动态权重 (范围 0.2 ~ 20.0)">⚖️ 4.0</span>
+                <span class="q-history-flags" id="q-history-flags"></span>
+              </div>
+
+              <div class="q-meta-right">
+                <!-- 单题计时器 (>120s 变橙，>180s 提醒超时) -->
+                <div class="q-timer-pill" id="q-timer-pill" title="单题耗时计时 (>120s 橙色预警，>180s 超时)">
+                  <span>⏱️</span>
+                  <span id="q-timer-text">00:00</span>
+                </div>
+
+                <!-- 视图切换：文字公式模式 ↔ 原书纯空白扫描图 -->
+                <div class="view-mode-switch" role="group" aria-label="题面展示模式">
+                  <button id="q-view-text-btn" class="seg-btn active" title="快捷键 V 切换">📝 文字公式</button>
+                  <button id="q-view-blank-btn" class="seg-btn" title="按需懒加载原书纯空白扫描图 (快捷键 V)">📄 空白原图</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 题面区域 + iPad Apple Pencil 题面透明勾画覆盖层 -->
+            <div class="q-stem-wrapper" id="q-stem-wrapper">
+              <!-- 文字公式题面 -->
+              <div id="q-text-view" class="q-text-view">
+                <div id="q-stem-content" class="q-stem-content math-prose"></div>
+              </div>
+
+              <!-- 原书纯空白扫描图按需展示区 -->
+              <div id="q-blank-img-view" class="q-blank-img-view hidden">
+                <div class="img-lazy-toolbar">
+                  <span class="text-muted" id="q-blank-page-info">原书页码</span>
+                  <div class="img-zoom-btns">
+                    <button id="q-blank-zoom-btn" class="btn btn-xs btn-secondary">🔍 全屏放大查看</button>
+                  </div>
+                </div>
+                <div class="lazy-img-box" id="q-blank-img-container">
+                  <!-- 按需加载 WebP -->
+                </div>
+              </div>
+
+              <!-- iPad 题面勾画透明 Canvas 层 -->
+              <canvas id="overlay-ink-canvas" class="overlay-ink-canvas" aria-label="题面手写勾画层"></canvas>
+            </div>
+
+            <!-- 选项作答区 (五选一 A/B/C/D/E，或非选择题自测自评模式) -->
+            <div id="q-interaction-area" class="q-interaction-area">
+              <!-- 选择题选项容器 -->
+              <div id="q-options-list" class="q-options-list"></div>
+
+              <!-- 非选择题 (如不定积分百题特训/解答题) 自测控制区 -->
+              <div id="q-selfeval-box" class="q-selfeval-box hidden">
+                <div class="selfeval-prompt">
+                  <span>✍️ 本题为解答/计算特训题，请先在草稿纸上独立推导，完成后点击下方按钮核对 100% 官方标准步骤：</span>
+                  <button id="q-reveal-solution-btn" class="btn btn-primary">👁️ 展开标准答案与步骤并自评</button>
+                </div>
+                <div id="q-selfeval-judge" class="selfeval-judge hidden">
+                  <span>请如实自评本次推导结果（将实时驱动动态权重演化）：</span>
+                  <button id="q-selfeval-correct-btn" class="btn btn-success">✅ 推导完全正确 (降权)</button>
+                  <button id="q-selfeval-partial-btn" class="btn btn-warning">⚠️ 思路对但卡在公式/细节 (+15%权重)</button>
+                  <button id="q-selfeval-wrong-btn" class="btn btn-danger">❌ 不会做或做错 (大幅提权攻坚)</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 快捷动作与切题操作条 -->
+            <div class="q-action-bar">
+              <div class="q-quick-toggles">
+                <button id="q-forgot-formula-btn" class="chip-btn" title="点选后即使做对也提高权重 (快捷键 F)">
+                  ⚠️ 这题卡在公式上了
+                </button>
+                <button id="q-star-btn" class="chip-btn" title="收藏题目重点关注">
+                  ⭐ 收藏
+                </button>
+                <button id="q-mastered-btn" class="chip-btn" title="标记为已稳掌握，权重降至 0.3 移出高权队列 (快捷键 M)">
+                  ✅ 已稳掌握 (降权)
+                </button>
+              </div>
+
+              <div class="q-nav-buttons">
+                <button id="q-prev-btn" class="btn btn-secondary">← 上一题</button>
+                <button id="q-submit-btn" class="btn btn-primary">提交判题 (Enter)</button>
+                <button id="q-next-btn" class="btn btn-primary">下一题 →</button>
+              </div>
+            </div>
+
+            <div class="keyboard-hint-bar pc-only">
+              <span>⌨️ 键盘效率流：<kbd>A</kbd>-<kbd>E</kbd> 或 <kbd>1</kbd>-<kbd>5</kbd> 选答案 · <kbd>Enter</kbd> 提交/下一题 · <kbd>Space</kbd> 展开解析 · <kbd>V</kbd> 切换原图 · <kbd>F</kbd> 忘公式 · <kbd>M</kbd> 已掌握</span>
+            </div>
+          </div>
+
+          <!-- 交题后三层复盘抽屉（未交题前严格隐藏，绝不剧透） -->
+          <div id="review-drawer" class="review-drawer hidden">
+            <!-- 顶栏判题结果摘要 + AI 助教快捷入口 -->
+            <div class="review-result-banner" id="review-result-banner">
+              <div class="result-verdict" id="result-verdict-box"></div>
+              <div class="review-ai-actions">
+                <button id="btn-ai-variant" class="btn btn-sm btn-indigo">🎲 AI 出同考点变式题 (练完即走)</button>
+                <button id="btn-ai-ask-step" class="btn btn-sm btn-secondary">💬 题边追问不会的步骤</button>
+              </div>
+            </div>
+
+            <!-- 第 1 层（默认展开）：100% 官方标准答案与完整解析步骤 -->
+            <div class="card review-layer layer-official">
+              <div class="layer-header">
+                <h3>✅ 第 1 层 · 100% 官方标准答案与完整解析步骤</h3>
+                <span class="badge badge-success" id="official-verify-badge">官方解析册已核验</span>
+              </div>
+              <div class="layer-body">
+                <div class="official-answer-line">
+                  <span>标准答案：</span>
+                  <strong id="review-std-answer" class="std-answer-pill math-prose"></strong>
+                  <span id="review-user-answer-compare" class="user-answer-compare"></span>
+                </div>
+                <div id="review-std-solution" class="official-solution-content math-prose"></div>
+                <div id="review-topic-tags" class="review-tags-row"></div>
+              </div>
+            </div>
+
+            <!-- 第 2 层（可折叠/一键展开）：多轮历史四色笔记时间轴 + 追加新复盘心得 -->
+            <div class="card review-layer layer-timeline">
+              <div class="layer-header clickable" id="toggle-layer2-btn">
+                <h3>🎨 第 2 层 · 多轮历史四色笔记时间轴（一刷 / 二刷 / 复习台重刷）</h3>
+                <span class="layer-toggle-indicator" id="layer2-indicator">▼ 展开 / 收起</span>
+              </div>
+              <div class="layer-body" id="layer2-body">
+                <div id="pass-timeline-container" class="pass-timeline"></div>
+
+                <!-- 随手追加一条新的文字复盘心得并同步至私有库 -->
+                <div class="add-custom-note-box">
+                  <input
+                    type="text"
+                    id="custom-note-input"
+                    class="input-control"
+                    placeholder="✍️ 随手追加一条本次重刷的复盘心得或避坑提醒（自动同步至私有库 progress.json）..."
+                  />
+                  <button id="save-custom-note-btn" class="btn btn-secondary">保存心得</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 第 3 层（按需弹窗/展开大图）：查看当年四色手写原页高清图 & iPad 历史保存草稿 -->
+            <div class="card review-layer layer-annotated-img">
+              <div class="layer-header">
+                <h3>🖼️ 第 3 层 · 当年四色手写原页高清图 &amp; 已存 iPad 手写草稿</h3>
+                <div class="layer-img-triggers" id="annotated-img-triggers">
+                  <!-- JS 动态生成：查看一刷四色原页 / 查看二刷四色原页 / 查看历史草稿 -->
+                </div>
+              </div>
+              <div id="annotated-preview-container" class="annotated-preview-container hidden"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右侧/下栏 1：📲 iPad Apple Pencil 专属独立草稿纸 & 悬浮笔盒 -->
+        <aside id="ipad-scratchpad-panel" class="ipad-scratchpad-panel">
+          <div class="card scratchpad-card">
+            <!-- 精简悬浮笔盒 -->
+            <div class="pencil-toolbox" id="pencil-toolbox">
+              <div class="toolbox-row">
+                <span class="toolbox-title">✏️ Pencil 防误触草稿系统</span>
+                <span class="palm-shield-badge" id="palm-shield-badge" title="pointerType === 'pen' 专属绘制，手指/掌托自动放行滚动">🛡️ 掌托防误触已激活</span>
+              </div>
+
+              <div class="toolbox-controls">
+                <!-- 四色快捷笔 -->
+                <div class="pen-colors" role="group" aria-label="四色画笔">
+                  <button class="pen-color-btn active" data-color="#1E293B" data-pen="black" title="⚫ 黑笔 (推导/定理)">
+                    <span class="color-swatch swatch-black"></span>
+                  </button>
+                  <button class="pen-color-btn" data-color="#2563EB" data-pen="blue" title="🔵 蓝笔 (主算草稿)">
+                    <span class="color-swatch swatch-blue"></span>
+                  </button>
+                  <button class="pen-color-btn" data-color="#7C3AED" data-pen="purple" title="🟣 紫笔 (公式/关键变形)">
+                    <span class="color-swatch swatch-purple"></span>
+                  </button>
+                  <button class="pen-color-btn" data-color="#DC2626" data-pen="red" title="🔴 红笔 (警示/批注)">
+                    <span class="color-swatch swatch-red"></span>
+                  </button>
+                </div>
+
+                <!-- 笔迹粗细 -->
+                <div class="pen-sizes" role="group" aria-label="笔迹粗细">
+                  <button class="tool-seg-btn" data-width="1.8">细</button>
+                  <button class="tool-seg-btn active" data-width="3.0">中</button>
+                  <button class="tool-seg-btn" data-width="5.0">粗</button>
+                </div>
+
+                <!-- 橡皮擦 / 撤销 / 重做 / 清屏 -->
+                <div class="pen-actions">
+                  <button id="tool-eraser-btn" class="tool-icon-btn" title="橡皮擦 (按笔画极速擦除)">🧹 橡皮</button>
+                  <button id="tool-undo-btn" class="tool-icon-btn" title="撤销上一笔">↩️</button>
+                  <button id="tool-redo-btn" class="tool-icon-btn" title="重做">↪️</button>
+                  <button id="tool-clear-btn" class="tool-icon-btn" title="清空当前草稿与题面勾画">🗑️ 清屏</button>
+                </div>
+              </div>
+
+              <div class="toolbox-footer">
+                <div class="paper-style-group">
+                  <label class="checkbox-label" title="开启后可在电脑端用鼠标左键模拟 Apple Pencil 测试手写">
+                    <input type="checkbox" id="allow-mouse-draw-toggle" />
+                    <span>允许鼠标测试绘制</span>
+                  </label>
+                  <select id="scratch-bg-select" class="select-xs" aria-label="草稿纸背景样式">
+                    <option value="dots">点阵草稿纸</option>
+                    <option value="grid">方格演算纸</option>
+                    <option value="blank">纯白空白纸</option>
+                  </select>
+                  <label class="checkbox-label" title="是否在左侧题干上方开启透明勾画层">
+                    <input type="checkbox" id="enable-overlay-ink-toggle" checked />
+                    <span>题面勾画层</span>
+                  </label>
+                </div>
+
+                <!-- 方案 B 核心按钮：主动点击才压缩为 WebP 保存至 sync/drafts/ -->
+                <button id="save-handwriting-draft-btn" class="btn btn-sm btn-primary" title="将当前手写草稿压缩为轻量化 WebP 存入私有库并挂载到本题时间轴">
+                  💾 保存本次手写草稿
+                </button>
+              </div>
+            </div>
+
+            <!-- 独立草稿白板画布容器 -->
+            <div id="scratchpad-scroll-wrap" class="scratchpad-scroll-wrap bg-dots">
+              <canvas id="scratchpad-canvas" class="scratchpad-canvas"></canvas>
+            </div>
+
+            <div class="scratchpad-bottom-bar">
+              <span class="text-muted">💡 切下一题时自动清空草稿（零云端冗余）；遇精彩推导点「💾 保存本次手写草稿」永久留档</span>
+              <button id="expand-scratchpad-btn" class="btn btn-xs btn-secondary">➕ 向下扩充草稿纸高度</button>
+            </div>
+          </div>
+        </aside>
+
+        <!-- 右侧/侧栏 2：题单导航与模拟卷答题卡 -->
+        <aside id="question-sheet-sidebar" class="question-sheet-sidebar">
+          <div class="card q-sheet-card">
+            <div class="card-title-row">
+              <h3 id="q-sheet-title">📋 当前题单导航</h3>
+              <span class="badge badge-neutral" id="q-sheet-progress">0 / 0</span>
+            </div>
+            <div id="q-sheet-grid" class="q-sheet-grid"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ---------- 视图 3: 📚 全量公式与易混概念库 ---------- -->
+    <section id="view-formulas" class="view-section">
+      <div class="card formulas-header-card">
+        <div class="formulas-top-row">
+          <div>
+            <h2>📚 全量公式与核心易混概念总库（176 条核心记忆资产）</h2>
+            <p class="card-desc">融合 📖 课本印刷 + ⚫ 黑笔补充 + 🟣 紫笔遗忘 + 💡 解析册「小课堂」+ 📈 10 张带刻度标尺高清规范函数图像</p>
+          </div>
+          <div class="formulas-quick-btns">
+            <button id="open-flashcard-modal-btn" class="btn btn-secondary">🟣 沉浸翻卡速背模式</button>
+            <button id="jump-to-drills-btn" class="btn btn-primary">⚡ 进入实战辨析工坊 (255题) →</button>
+          </div>
+        </div>
+
+        <!-- 全局实时搜索 & 双视图切换 & 类别过滤 -->
+        <div class="formulas-controls-grid">
+          <!-- 全局实时搜索框（同时检索公式、易混概念、930条知识点与关联错题） -->
+          <div class="global-search-box">
+            <span class="search-icon">🔍</span>
+            <input
+              type="search"
+              id="formula-global-search"
+              class="input-control"
+              placeholder="搜关键词或符号：如 可微、独立、拉格朗日、区间再现、伴随矩阵、arcsin..."
+            />
+          </div>
+
+          <!-- 双视图切换（视图A：按学科章节分类 ↔ 视图B：按频率与个人权重排行） -->
+          <div class="view-switch-pills" id="formula-view-tabs">
+            <button class="seg-btn active" data-fview="rank_weight">⚖️ 综合必背权重榜</button>
+            <button class="seg-btn" data-fview="rank_freq">🔥 800题高频考法榜</button>
+            <button class="seg-btn" data-fview="rank_forget">🚨 我最常忘/常错榜</button>
+            <button class="seg-btn" data-fview="chapter_tree">🌲 按学科章节树分类</button>
+          </div>
+        </div>
+
+        <!-- 学科与细分类别筛选条 -->
+        <div class="formulas-filter-pills-row">
+          <div class="pill-group" id="formula-subject-pills">
+            <button class="pill active" data-fsub="ALL">全部学科 (176)</button>
+            <button class="pill" data-fsub="微积分">微积分 (85)</button>
+            <button class="pill" data-fsub="线性代数">线性代数 (47)</button>
+            <button class="pill" data-fsub="概率论">概率论 (44)</button>
+          </div>
+
+          <div class="pill-group" id="formula-cat-pills">
+            <button class="pill active" data-fcat="ALL">全部类型</button>
+            <button class="pill" data-fcat="formula">📐 只看公式 (84)</button>
+            <button class="pill" data-fcat="concept">🧠 只看易混概念与反例 (68)</button>
+            <button class="pill" data-fcat="symbol">🔣 特殊符号定义 (24)</button>
+            <button class="pill" data-fcat="has_plot">📈 含规范标尺函数图</button>
+            <button class="pill" data-fcat="high_forget">🟣 紫笔曾忘/高频错</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 全局搜索关联知识点与原题穿透结果提示区 -->
+      <div id="global-search-cross-results" class="card cross-search-card hidden"></div>
+
+      <!-- 公式与易混概念卡片列表 / 章节树容器 -->
+      <div id="formulas-list-container" class="formulas-grid"></div>
+    </section>
+
+    <!-- ---------- 视图 4: ⚡ 公式与概念实战辨析工坊 ---------- -->
+    <section id="view-drills" class="view-section">
+      <div class="card drills-header-card">
+        <div class="drills-top-row">
+          <div>
+            <h2>⚡ 公式与概念实战辨析工坊（5–15 秒/题 · 告别干背！）</h2>
+            <p class="card-desc">内置 255 道核验离线辨析题（0延迟秒刷）+ AI 实时针对薄弱点出题双引擎，答题表现实时反哺公式与题目综合权重</p>
+          </div>
+          <div class="drill-streak-box">
+            <div class="streak-pill">
+              <span>🔥 当前连击 Streak:</span>
+              <strong id="drill-streak-num">0</strong>
+            </div>
+            <div class="streak-pill">
+              <span>✅ 本轮正确率:</span>
+              <strong id="drill-session-acc">--%</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- 题型与范围筛选 -->
+        <div class="drills-toolbar">
+          <div class="pill-group" id="drill-type-pills">
+            <button class="pill active" data-dtype="ALL">🎯 四大题型混合实战 (255)</button>
+            <button class="pill" data-dtype="error_spot">🔍 公式与充要条件找茬单选 (87)</button>
+            <button class="pill" data-dtype="fill_choice">🧩 关键项/前提条件挖空点选 (77)</button>
+            <button class="pill" data-dtype="true_false">⚡ 易错结论火眼金睛+亮反例 (62)</button>
+            <button class="pill" data-dtype="match_pair">🔗 概念-公式等价条件连连看 (29)</button>
+          </div>
+
+          <div class="drills-filter-right">
+            <select id="drill-subject-select" class="select-compact">
+              <option value="ALL">全部三科</option>
+              <option value="微积分">微积分</option>
+              <option value="线性代数">线性代数</option>
+              <option value="概率论">概率论</option>
+            </select>
+            <select id="drill-cat-select" class="select-compact">
+              <option value="ALL">混合（公式 + 易混概念）</option>
+              <option value="formula">📐 仅练公式与符号</option>
+              <option value="concept">🧠 仅练易混概念与充要辨析</option>
+            </select>
+            <button id="drill-ai-generate-btn" class="btn btn-sm btn-indigo" title="调用 AI 针对你最常混的概念/公式实时再出一组找茬题">
+              🎲 让 AI 针对薄弱点再出一组
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 辨析题互动舞台 -->
+      <div class="drill-stage-wrap">
+        <div class="card drill-stage-card" id="drill-stage-card">
+          <div class="drill-meta-header">
+            <div class="drill-badges">
+              <span class="badge badge-indigo" id="drill-type-badge">🔍 找茬单选</span>
+              <span class="badge badge-neutral" id="drill-subject-badge">微积分</span>
+              <span class="badge badge-neutral" id="drill-cat-badge">易混概念</span>
+              <span class="text-muted" id="drill-progress-label">1 / 20</span>
+            </div>
+            <button id="drill-view-formula-btn" class="btn-link">📖 查看关联公式/概念母卡</button>
+          </div>
+
+          <!-- 题干 -->
+          <div id="drill-prompt-box" class="drill-prompt-box math-prose"></div>
+
+          <!-- 作答交互区（兼容单选4选1 / 正误2选1 / 4组配对连连看） -->
+          <div id="drill-interactive-area" class="drill-interactive-area"></div>
+
+          <!-- 秒判反馈与一秒击穿反例高亮框 -->
+          <div id="drill-feedback-box" class="drill-feedback-box hidden">
+            <div id="drill-verdict-title" class="drill-verdict-title"></div>
+            <div id="drill-trap-highlight" class="drill-trap-highlight math-prose"></div>
+            <div id="drill-counterexample" class="drill-counterexample math-prose"></div>
+            <div id="drill-explanation" class="drill-explanation math-prose"></div>
+          </div>
+
+          <div class="drill-footer-bar">
+            <span class="text-muted" id="drill-queue-hint">💡 答错条目将自动提权并加入本轮末尾回炉重考</span>
+            <div class="drill-nav-btns">
+              <button id="drill-prev-btn" class="btn btn-secondary">← 上一题</button>
+              <button id="drill-next-btn" class="btn btn-primary">下一题 →</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ---------- 视图 5: 🧭 讲义知识点与题型方法融合视图 ---------- -->
+    <section id="view-knowledge" class="view-section">
+      <div class="card kp-header-card">
+        <div class="card-title-row">
+          <div>
+            <h2>🧭 基础讲义详细推导 × 强化讲义 `[强化归纳]` 题型套路融合库（930 条）</h2>
+            <p class="card-desc">将基础篇的定理推导、零基础三角规范标尺函数图与强化篇的 414 条题型方法框架、黑笔补充（含高阶导数/中值定理/反常积分完整印刷定理）按章节无缝融合</p>
+          </div>
+        </div>
+        <div class="kp-filters-bar">
+          <div class="pill-group" id="kp-subject-pills">
+            <button class="pill active" data-kpsub="ALL">全部学科 (930)</button>
+            <button class="pill" data-kpsub="微积分">微积分</button>
+            <button class="pill" data-kpsub="线性代数">线性代数</button>
+            <button class="pill" data-kpsub="概率论">概率论</button>
+          </div>
+          <div class="pill-group" id="kp-source-pills">
+            <button class="pill active" data-kpsrc="ALL">全部来源融合</button>
+            <button class="pill" data-kpsrc="zyx_27_base">📖 基础讲义详解 (492)</button>
+            <button class="pill" data-kpsrc="zyx_27_qh">⚡ 强化讲义 [强化归纳] 题型框架 (414)</button>
+            <button class="pill" data-kpsrc="zyx_27_zero">📐 零基础三角专项 &amp; 标尺函数图 (11)</button>
+            <button class="pill" data-kpsrc="notes_only">🎨 含四色手写笔记/黑笔补充</button>
+          </div>
+          <input type="search" id="kp-search-input" class="input-control kp-search-input" placeholder="搜索题型方法、定理名称或手写批注..." />
+        </div>
+      </div>
+
+      <div id="kp-list-container" class="kp-list-grid"></div>
+    </section>
+
+    <!-- ---------- 视图 6: 🤖 可插拔 AI 助教诊断与阶段总结中心 ---------- -->
+    <section id="view-ai-hub" class="view-section">
+      <div class="ai-hub-grid">
+        <!-- 跨题深度错因分析 -->
+        <div class="card ai-feature-card">
+          <div class="card-title-row">
+            <h2>🔍 跨题深度错因诊断（系统性盲区排查）</h2>
+            <span class="badge badge-red">场景 3</span>
+          </div>
+          <p class="card-desc">汇总您最近做错或高权重的 N 道错题（自动注入题干考点、错因标签、当年红/紫笔手写批注），让 AI 诊断系统性思维盲区与高频低级失误，输出结构化避坑清单。</p>
+          <div class="ai-control-row">
+            <label>采样范围：</label>
+            <select id="ai-diag-scope" class="select-compact">
+              <option value="top15_weight">当前最高权重 Top 15 道顽固错题</option>
+              <option value="pass2_errors">800题二刷做错的典型错题 (15道)</option>
+              <option value="calc_errors">微积分高频红/紫笔错题 (15道)</option>
+              <option value="la_errors">线性代数高频红/紫笔错题 (15道)</option>
+              <option value="prob_errors">概率论高频红/紫笔错题 (15道)</option>
+            </select>
+            <button id="run-ai-diagnosis-btn" class="btn btn-primary">🚀 生成深度错因诊断报告</button>
+          </div>
+          <div id="ai-diagnosis-output" class="ai-markdown-output math-prose">
+            <div class="empty-hint">点击上方按钮，AI 助教将基于您的真实四色错题记录生成结构化避坑清单（需在设置中配置 AI API Key）。</div>
+          </div>
+        </div>
+
+        <!-- 近期学习成果总结 -->
+        <div class="card ai-feature-card">
+          <div class="card-title-row">
+            <h2>📈 近期学习成果总结与未来 3 天复习规划</h2>
+            <span class="badge badge-indigo">场景 4</span>
+          </div>
+          <p class="card-desc">汇总近 7 天 / 近 30 天的刷题量、正确率、单题均速趋势、已攻克错题与顽固遗忘公式，生成阶段复盘报告与接下来 3 天的优先复习建议。</p>
+          <div class="ai-control-row">
+            <label>统计周期：</label>
+            <select id="ai-summary-period" class="select-compact">
+              <option value="7">近 7 天冲刺复盘</option>
+              <option value="30">近 30 天阶段总结</option>
+            </select>
+            <button id="run-ai-summary-btn" class="btn btn-primary">📊 生成阶段复盘与 3 日规划</button>
+          </div>
+          <div id="ai-summary-output" class="ai-markdown-output math-prose">
+            <div class="empty-hint">点击上方按钮，AI 助教将结合您的复习台动态数据与错题攻克进度生成专属阶段建议。</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ================= 4. 手机端拇指友好底部导航栏 ================= -->
+  <nav id="mobile-bottom-nav" class="mobile-bottom-nav" aria-label="移动端底部导航">
+    <button class="m-nav-item active" data-nav="dashboard">
+      <span class="m-icon">📊</span>
+      <span class="m-text">驾驶舱</span>
+    </button>
+    <button class="m-nav-item" data-nav="practice">
+      <span class="m-icon">🎯</span>
+      <span class="m-text">刷题台</span>
+    </button>
+    <button class="m-nav-item" data-nav="formulas">
+      <span class="m-icon">🟣</span>
+      <span class="m-text">公式闪卡</span>
+    </button>
+    <button class="m-nav-item" data-nav="drills">
+      <span class="m-icon">⚡</span>
+      <span class="m-text">实战辨析</span>
+    </button>
+    <button class="m-nav-item" data-nav="ai-hub">
+      <span class="m-icon">🤖</span>
+      <span class="m-text">AI总结</span>
+    </button>
+  </nav>
+
+  <!-- ================= 5. 弹窗与抽屉组件群 ================= -->
+
+  <!-- 5.1 🎲 AI 同考点变式题独立弹窗（练完即走，不写主库） -->
+  <div id="modal-ai-variant" class="modal-backdrop hidden" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3>🎲 AI 同考点变式题（练完即走 · 不写入主数据库）</h3>
+          <p class="text-muted" id="ai-variant-source-label">基于原题考点与四色错因实时构造</p>
+        </div>
+        <button class="modal-close-btn" data-close-modal="modal-ai-variant">✕</button>
+      </div>
+      <div class="modal-body" id="ai-variant-body">
+        <!-- JS 动态渲染生成中的加载态、五选一变式题选项与严谨推导解析 -->
+      </div>
+      <div class="modal-footer">
+        <button id="regen-ai-variant-btn" class="btn btn-secondary">🔄 再换一道变式题</button>
+        <button class="btn btn-primary" data-close-modal="modal-ai-variant">练完关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5.2 💬 题边追问不会的步骤对话抽屉 -->
+  <div id="drawer-ai-chat" class="side-drawer hidden" aria-hidden="true">
+    <div class="drawer-header">
+      <div>
+        <h3>💬 题边追问 AI 助教</h3>
+        <p class="text-muted" id="ai-chat-context-title">已自动携带本题题干、官方解析与四色笔记上下文</p>
+      </div>
+      <button id="close-ai-chat-btn" class="modal-close-btn">✕</button>
+    </div>
+
+    <!-- 预置一键快捷提问芯片 -->
+    <div class="ai-quick-chips" id="ai-quick-chips">
+      <button class="quick-chip" data-prompt="这一步是怎么变形过来的？请帮我把中间跳过的代数/微积分步骤一步步拆开写清楚。">这一步怎么变形过来的？</button>
+      <button class="quick-chip" data-prompt="这道题里为什么不能直接用等价无穷小替换？在什么条件下才能安全替换？">为什么不能直接用等价无穷小？</button>
+      <button class="quick-chip" data-prompt="针对 396 经济类联考五选一单选题的特点，这道题有没有考场秒杀法、特值排除法或几何直观法？">有没有 396 考场秒杀或特值法？</button>
+      <button class="quick-chip" data-prompt="请帮我拆解这道题的第一眼破题突破口：看到题干哪个特征词就应该立刻想到对应方法？">帮我拆解这道题的突破口</button>
+    </div>
+
+    <div id="ai-chat-messages" class="ai-chat-messages math-prose"></div>
+
+    <form id="ai-chat-form" class="ai-chat-input-bar">
+      <input
+        type="text"
+        id="ai-chat-input"
+        class="input-control"
+        placeholder="输入你看不懂的步骤或疑问..."
+        required
+      />
+      <button type="submit" class="btn btn-primary">发送</button>
+    </form>
+  </div>
+
+  <!-- 5.3 🖼️ 高清原页图 / 规范函数图 / 手写草稿查看器弹窗 (支持缩放) -->
+  <div id="modal-image-viewer" class="modal-backdrop hidden" aria-hidden="true">
+    <div class="modal-dialog modal-xl image-viewer-dialog">
+      <div class="modal-header">
+        <div>
+          <h3 id="img-viewer-title">原书高清扫描页</h3>
+          <p class="text-muted" id="img-viewer-subtitle">按需懒加载单页 WebP · 已自动缓存至本地</p>
+        </div>
+        <div class="img-viewer-controls">
+          <button id="img-zoom-out-btn" class="btn btn-xs btn-secondary">➖ 缩小</button>
+          <span id="img-zoom-level" class="zoom-level-label">100%</span>
+          <button id="img-zoom-in-btn" class="btn btn-xs btn-secondary">➕ 放大</button>
+          <button id="img-zoom-reset-btn" class="btn btn-xs btn-secondary">重置</button>
+          <button class="modal-close-btn" data-close-modal="modal-image-viewer">✕</button>
+        </div>
+      </div>
+      <div class="modal-body image-viewer-stage" id="img-viewer-stage">
+        <img id="img-viewer-target" src="" alt="高清预览图" />
+      </div>
+    </div>
+  </div>
+
+  <!-- 5.4 🟣 沉浸式公式与概念翻卡弹窗 (手机端与碎片时间利器) -->
+  <div id="modal-flashcard" class="modal-backdrop hidden" aria-hidden="true">
+    <div class="modal-dialog modal-md">
+      <div class="modal-header">
+        <div>
+          <h3>🟣 沉浸式公式与易混概念翻卡</h3>
+          <p class="text-muted" id="fc-progress-text">1 / 8</p>
+        </div>
+        <button class="modal-close-btn" data-close-modal="modal-flashcard">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="flashcard-box" class="flashcard-box">
+          <div class="fc-front" id="fc-front">
+            <div class="fc-badges" id="fc-badges"></div>
+            <h4 class="fc-name" id="fc-name"></h4>
+            <p class="fc-hint">👆 点击卡片翻转查看标准公式、适用条件与一秒击穿反例</p>
+          </div>
+          <div class="fc-back hidden" id="fc-back">
+            <div id="fc-latex" class="fc-latex math-prose"></div>
+            <div id="fc-plot-wrap" class="fc-plot-wrap hidden"></div>
+            <div id="fc-details" class="fc-details math-prose"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer fc-footer">
+        <button id="fc-forgot-btn" class="btn btn-danger">⚠️ 记混/忘了 (提权+回炉)</button>
+        <button id="fc-flip-btn" class="btn btn-secondary">🔄 翻转卡片 (Space)</button>
+        <button id="fc-know-btn" class="btn btn-success">✅ 秒答熟记 (降权+下一张)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5.5 ⚙️ 全局设置中心（GitHub 私有仓库同步、可插拔 AI 助教、动态权重引擎、密码管理） -->
+  <div id="modal-settings" class="modal-backdrop hidden" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3>⚙️ 三端同步、AI 助教与动态权重设置中心</h3>
+          <p class="text-muted">所有凭证仅保存在当前设备浏览器 `localStorage`，绝不上传至公开仓库</p>
+        </div>
+        <button class="modal-close-btn" data-close-modal="modal-settings">✕</button>
+      </div>
+
+      <div class="modal-body settings-body">
+        <!-- 设置标签页 -->
+        <div class="settings-tabs" id="settings-tabs">
+          <button class="seg-btn active" data-stab="tab-github">☁️ GitHub 私有库同步</button>
+          <button class="seg-btn" data-stab="tab-ai">🤖 可插拔 AI 助教</button>
+          <button class="seg-btn" data-stab="tab-weights">⚖️ 动态权重与备份</button>
+          <button class="seg-btn" data-stab="tab-security">🔒 启动密码门禁</button>
+        </div>
+
+        <!-- Tab 1: GitHub 私有库同步 -->
+        <div id="tab-github" class="settings-pane active">
+          <div class="callout callout-info">
+            <strong>架构说明：</strong>公开站（`kaoyan-396-hub`）仅包含纯静态外壳代码；全部 1,754 道题、930 条知识点、1,287 张原书单页 WebP 与您的三端刷题进度（`sync/progress.json`）均安全存储在您的私有仓库（`kaoyan-396-data`）中，首次拉取后自动缓存在浏览器 `IndexedDB` 支持秒开与离线刷题。
+          </div>
+
+          <div class="form-grid">
+            <div class="form-field">
+              <label>数据源模式</label>
+              <select id="cfg-data-mode" class="select-control">
+                <option value="auto">🔄 自动（优先 GitHub 私有库 API，未配置时回退本地 dist_private）</option>
+                <option value="github">☁️ 强制使用 GitHub 私有仓库 Contents API</option>
+                <option value="local">📂 本地预览模式（直接读取 ../dist_private/ 或 ./dist_private/）</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label>私有数据仓库 (`owner/repo`)</label>
+              <input type="text" id="cfg-gh-repo" class="input-control" placeholder="例如 yourname/kaoyan-396-data" />
+            </div>
+            <div class="form-field">
+              <label>分支名 (`branch`)</label>
+              <input type="text" id="cfg-gh-branch" class="input-control" value="main" placeholder="main" />
+            </div>
+            <div class="form-field">
+              <label>GitHub Personal Access Token (PAT · 需勾选 `repo` 或 `Contents: Read &amp; Write`)</label>
+              <input type="password" id="cfg-gh-token" class="input-control" placeholder="ghp_xxxxxxxxxxxxxxxxxxxx 或 github_pat_..." />
+            </div>
+          </div>
+
+          <div class="settings-action-row">
+            <button id="btn-save-gh-config" class="btn btn-primary">💾 保存并连接私有仓库</button>
+            <button id="btn-sync-now" class="btn btn-secondary">🔄 立即双向同步进度 (progress.json)</button>
+            <button id="btn-clear-idb-cache" class="btn btn-secondary">🧹 刷新 IndexedDB 题库缓存</button>
+          </div>
+          <div id="gh-sync-log" class="settings-status-log"></div>
+        </div>
+
+        <!-- Tab 2: 可插拔 AI 助教 -->
+        <div id="tab-ai" class="settings-pane hidden">
+          <div class="callout callout-info">
+            支持 <strong>OpenAI 兼容接口</strong>（DeepSeek / 通义千问 / 硅基流动 / 各类 OpenAI 中转站）与 <strong>Google Gemini 原生 API</strong>。支持将 AI 配置一键加密同步到私有仓库 `sync/ai.json`，避免 PC / iPad / 手机三端重复填写！
+          </div>
+
+          <div class="form-grid">
+            <div class="form-field">
+              <label>API 协议类型</label>
+              <select id="cfg-ai-provider" class="select-control">
+                <option value="openai">OpenAI 兼容格式 (Chat Completions)</option>
+                <option value="gemini">Google Gemini 原生 API (generateContent)</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label>API Base URL</label>
+              <input type="text" id="cfg-ai-baseurl" class="input-control" placeholder="OpenAI兼容如 https://api.deepseek.com/v1 或 https://generativelanguage.googleapis.com/v1beta" />
+            </div>
+            <div class="form-field">
+              <label>API Key</label>
+              <input type="password" id="cfg-ai-key" class="input-control" placeholder="sk-... 或 AIza..." />
+            </div>
+            <div class="form-field">
+              <label>快速追问模型（题边追问步骤 / 辨析加练）</label>
+              <div class="input-with-btn">
+                <input type="text" id="cfg-ai-model-fast" class="input-control" placeholder="如 deepseek-chat / gemini-2.5-flash" />
+                <button id="btn-fetch-ai-models" class="btn btn-sm btn-secondary" type="button">🔄 拉取模型列表</button>
+              </div>
+            </div>
+            <div class="form-field">
+              <label>深度推理模型（出变式题 / 跨题错因诊断 / 阶段总结）</label>
+              <input type="text" id="cfg-ai-model-deep" class="input-control" placeholder="如 deepseek-reasoner / gemini-2.5-pro (留空则同上)" />
+            </div>
+            <div class="form-field" id="ai-model-dropdown-wrap" style="display:none;">
+              <label>从拉取到的可用模型中点选填入</label>
+              <select id="ai-fetched-models-select" class="select-control"></select>
+            </div>
+          </div>
+
+          <div class="settings-action-row">
+            <button id="btn-save-ai-config" class="btn btn-primary">💾 保存本机 AI 配置</button>
+            <button id="btn-test-ai-conn" class="btn btn-secondary">⚡ 测试连通性</button>
+            <button id="btn-push-ai-cloud" class="btn btn-secondary">☁️ 同步 AI 配置至私有库 (sync/ai.json)</button>
+            <button id="btn-pull-ai-cloud" class="btn btn-secondary">📥 从私有库拉取 AI 配置</button>
+          </div>
+          <div id="ai-config-log" class="settings-status-log"></div>
+        </div>
+
+        <!-- Tab 3: 透明动态权重引擎与本地备份 -->
+        <div id="tab-weights" class="settings-pane hidden">
+          <div class="weight-rules-box">
+            <h4>⚖️ 透明动态权重演化规则（权重范围 `[0.2, 20.0]`）</h4>
+            <ul>
+              <li><strong>初始基础权重</strong>：普通题 `1.0` ｜ 🟣 含紫笔遗忘公式/启发 `+2.0` ｜ 🔴 一刷红笔错题 `+3.0` ｜ 🔥 二刷同一题再错 `+4.0`（自动打标「顽固死敌」）</li>
+              <li><strong>复习台重刷做错</strong>：`weight = min(20.0, weight * 1.8 + 1.0)`</li>
+              <li><strong>做对但点「⚠️ 忘了公式」或耗时 &gt; 180s</strong>：`weight = min(20.0, weight * 1.15)`（不熟练绝不降权）</li>
+              <li><strong>做对且耗时 ≤ 180s</strong>：首次降为 `weight * 0.75`，连续 2 次及以上又快又对降为 `weight * 0.55`</li>
+              <li><strong>手动点「✅ 已稳掌握」</strong>：`weight = 0.3`（保留在全题库，移出高权攻坚队列）</li>
+            </ul>
+          </div>
+
+          <div class="settings-action-row">
+            <button id="btn-export-progress-json" class="btn btn-primary">📤 导出本地进度 JSON 备份 (支持手机分享)</button>
+            <label class="btn btn-secondary file-upload-btn">
+              📥 导入本地进度 JSON 合并
+              <input type="file" id="input-import-progress-json" accept=".json,application/json" hidden />
+            </label>
+            <button id="btn-reset-weights" class="btn btn-danger">⚠️ 一键重置所有重刷动态权重为初始值</button>
+          </div>
+        </div>
+
+        <!-- Tab 4: 启动密码门禁 -->
+        <div id="tab-security" class="settings-pane hidden">
+          <p class="card-desc">公开站内置加盐 SHA-256 哈希门禁，不存任何明文密码。您可在此更换本机自定义解锁密码或立即锁定复习台：</p>
+          <div class="form-grid">
+            <div class="form-field">
+              <label>设置新解锁密码</label>
+              <input type="password" id="cfg-new-password" class="input-control" placeholder="输入新的自定义解锁密码" />
+            </div>
+          </div>
+          <div class="settings-action-row">
+            <button id="btn-change-password" class="btn btn-primary">🔑 更新本机解锁密码哈希</button>
+            <button id="btn-reset-default-password" class="btn btn-secondary">恢复出厂默认密码</button>
+            <button id="btn-lock-now" class="btn btn-danger">🔒 立即锁定复习台</button>
+          </div>
+          <div id="security-config-log" class="settings-status-log"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 轻量 Toast 提示容器 -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
