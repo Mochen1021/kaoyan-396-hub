@@ -147,7 +147,7 @@ body {
 }
 
 .katex {
-  font-size: 1.07em !important;
+  font-size: 1.06em !important;
 }
 
 .katex-display {
@@ -156,6 +156,18 @@ body {
   padding: 0.45rem 0.2rem;
   margin: 0.65rem 0 !important;
   max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+
+.fc-latex-box,
+.fc-latex,
+.option-tex,
+.q-stem-content,
+.official-solution-content,
+.fc-detail-row {
+  overflow-x: auto;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
 }
 
 .katex-error-fallback {

@@ -8,6 +8,7 @@ import {
   sha256Salted,
   escapeHtml,
   renderMathAndMarkdown,
+  renderFormulaLatex,
   idbClearAll,
   showToast,
   formatSeconds,
@@ -1153,7 +1154,7 @@ function renderCurrentPracticeQuestion() {
         return `
           <button type="button" class="option-item ${stateCls}" data-opt-key="${escapeHtml(k)}">
             <span class="option-key">${escapeHtml(k)}</span>
-            <div class="option-tex math-prose">${renderMathAndMarkdown(q.options[k])}</div>
+            <div class="option-tex math-prose">${renderFormulaLatex(q.options[k], false)}</div>
           </button>
         `;
       })
@@ -1438,7 +1439,7 @@ function renderReviewDrawer(q, userChoice, isSelfEvalPreview = false) {
   document.getElementById("official-verify-badge").textContent = q.answer_verified
     ? "✅ 100% 官方解析册已核验"
     : "📘 标准解析";
-  document.getElementById("review-std-answer").innerHTML = renderMathAndMarkdown(q.standard_answer || "见解析");
+  document.getElementById("review-std-answer").innerHTML = renderFormulaLatex(q.standard_answer || "见解析", false);
   document.getElementById("review-user-answer-compare").textContent =
     userChoice && q.is_multiple_choice ? `(你的选择: ${userChoice})` : "";
 
@@ -1450,7 +1451,9 @@ function renderReviewDrawer(q, userChoice, isSelfEvalPreview = false) {
   const allTags = [
     ...(q.topic_tags || []).map((t) => `<span class="badge badge-indigo">🏷️ 考点: ${escapeHtml(t)}</span>`),
     ...(q.error_tags || []).map((t) => `<span class="badge badge-red">🚨 错因: ${escapeHtml(t)}</span>`),
-    ...(q.forgotten_formulas || []).map((f) => `<span class="badge badge-purple">🟣 曾忘公式: ${renderMathAndMarkdown(f)}</span>`)
+    ...(q.forgotten_formulas || []).map(
+      (f) => `<span class="badge badge-purple">🟣 曾忘公式: ${renderFormulaLatex(f, false)}</span>`
+    )
   ];
   document.getElementById("review-topic-tags").innerHTML = allTags.join(" ");
 
@@ -1487,11 +1490,14 @@ function renderPassTimeline(q) {
       `);
     }
     if (pn.purple_notes || (pn.forgotten_formulas && pn.forgotten_formulas.length)) {
+      const renderedForgotList = (pn.forgotten_formulas || [])
+        .map((ff) => renderFormulaLatex(ff, false))
+        .join(" ； ");
       lines.push(`
         <div class="note-line pen-purple">
           <strong>🟣 紫笔老师启发与遗忘公式：</strong>
           <div class="math-prose">${renderMathAndMarkdown(pn.purple_notes || "")} ${
-        pn.forgotten_formulas?.length ? `<br/>曾忘公式：${renderMathAndMarkdown(pn.forgotten_formulas.join("；"))}` : ""
+        renderedForgotList ? `<br/>曾忘公式：${renderedForgotList}` : ""
       }</div>
         </div>
       `);
@@ -1973,7 +1979,7 @@ function renderSingleFormulaCardHtml(f) {
         </div>
       </div>
 
-      <div class="fc-latex-box math-prose">${renderMathAndMarkdown(f.latex)}</div>
+      <div class="fc-latex-box math-prose">${renderFormulaLatex(f.latex, true)}</div>
 
       ${
         f.plot_img
@@ -2108,7 +2114,7 @@ async function renderCurrentFlashcard() {
     <span class="badge badge-red">🔥 800题考频 ${f.freq_in_800 || 0}</span>
   `;
   document.getElementById("fc-name").textContent = f.name;
-  document.getElementById("fc-latex").innerHTML = renderMathAndMarkdown(f.latex);
+  document.getElementById("fc-latex").innerHTML = renderFormulaLatex(f.latex, true);
 
   const plotWrap = document.getElementById("fc-plot-wrap");
   if (f.plot_img && plotWrap) {
@@ -2306,7 +2312,7 @@ function renderCurrentDrillItem() {
           ([k, val]) => `
         <button type="button" class="option-item" data-drill-opt="${escapeHtml(k)}">
           <span class="option-key">${escapeHtml(k)}</span>
-          <div class="option-tex math-prose">${renderMathAndMarkdown(val)}</div>
+          <div class="option-tex math-prose">${renderFormulaLatex(val, false)}</div>
         </button>
       `
         )
@@ -2350,7 +2356,7 @@ function renderMatchPairDrill(d, area) {
         ${leftItems
           .map(
             (item) =>
-              `<button type="button" class="match-card-btn math-prose" data-m-side="left" data-m-idx="${item.idx}">${renderMathAndMarkdown(item.text)}</button>`
+              `<button type="button" class="match-card-btn math-prose" data-m-side="left" data-m-idx="${item.idx}">${renderFormulaLatex(item.text, false)}</button>`
           )
           .join("")}
       </div>
@@ -2358,7 +2364,7 @@ function renderMatchPairDrill(d, area) {
         ${rightItems
           .map(
             (item) =>
-              `<button type="button" class="match-card-btn math-prose" data-m-side="right" data-m-idx="${item.idx}">${renderMathAndMarkdown(item.text)}</button>`
+              `<button type="button" class="match-card-btn math-prose" data-m-side="right" data-m-idx="${item.idx}">${renderFormulaLatex(item.text, false)}</button>`
           )
           .join("")}
       </div>
@@ -2545,6 +2551,16 @@ function renderKnowledgeFusionList() {
           }
           <div class="kp-content-body math-prose">${renderMathAndMarkdown(kp.content_md)}</div>
           ${
+            kp.formulas && kp.formulas.length > 0
+              ? `<div class="fc-latex-box math-prose" style="font-size:0.9rem;">
+                   <div class="text-muted" style="font-size:0.75rem;margin-bottom:0.35rem;">📐 本节核心公式速览：</div>
+                   <div style="display:flex;flex-direction:column;gap:0.35rem;">
+                     ${kp.formulas.slice(0, 8).map((fm) => `<div>${renderFormulaLatex(fm, false)}</div>`).join("")}
+                   </div>
+                 </div>`
+              : ""
+          }
+          ${
             kp.purple_notes
               ? `<div class="note-line pen-purple math-prose"><strong>🟣 紫笔重点/公式：</strong><div>${renderMathAndMarkdown(kp.purple_notes)}</div></div>`
               : ""
@@ -2630,7 +2646,7 @@ async function triggerAiVariantModal() {
             ([k, val]) => `
           <button type="button" class="option-item" data-v-opt="${escapeHtml(k)}">
             <span class="option-key">${escapeHtml(k)}</span>
-            <div class="option-tex math-prose">${renderMathAndMarkdown(val)}</div>
+            <div class="option-tex math-prose">${renderFormulaLatex(val, false)}</div>
           </button>
         `
           )

@@ -15,7 +15,6 @@ export async function sha256Salted(plainPwd) {
       .map((b) => b.toString(16).padStart(2, "0"))
       .join("");
   }
-  // 极简纯 JS 后备 (针对非 HTTPS 局域网 IP 访问环境)
   let h1 = 0xdeadbeef ^ raw.length;
   let h2 = 0x41c6ce57 ^ raw.length;
   for (let i = 0, ch; i < raw.length; i++) {
@@ -28,7 +27,7 @@ export async function sha256Salted(plainPwd) {
   return (h2 >>> 0).toString(16).padStart(8, "0") + (h1 >>> 0).toString(16).padStart(8, "0");
 }
 
-// 2. HTML 转义与轻量 Markdown + KaTeX 数学公式容错渲染引擎
+// 2. HTML 转义与 KaTeX 数学公式渲染引擎
 export function escapeHtml(str) {
   return String(str ?? "")
     .replace(/&/g, "&amp;")
@@ -37,85 +36,248 @@ export function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
+const KATEX_MACROS = {
+  "\\dd": "\\,\\mathrm{d}",
+  "\\e": "\\mathrm{e}",
+  "\\R": "\\mathbb{R}",
+  "\\N": "\\mathbb{N}",
+  "\\Z": "\\mathbb{Z}",
+  "\\arccot": "\\operatorname{arccot}",
+  "\\arcsinh": "\\operatorname{arcsinh}",
+  "\\tr": "\\operatorname{tr}",
+  "\\rank": "\\operatorname{rank}",
+  "\\Cov": "\\operatorname{Cov}",
+  "\\Var": "\\operatorname{Var}"
+};
+
 /**
- * 将包含 $...$、$$...$$、\begin{aligned}...\end{aligned} 及常用 Markdown 的文本安全渲染为 HTML
- * 任何单条公式语法瑕疵均优雅降级显示源码，绝不白屏崩溃
+ * 规范化偶发的双重转义反斜杠与 KaTeX 不支持的特殊写法：
+ * - 修复 `\\frac`、`\\cos`、`\\circ`、`\\_` 等双重转义
+ * - 修复 `\text{[___]}` 与 `\text{\_\_\_}` 在 KaTeX `\text{}` 内遇到未转义下划线报错的问题
+ * - 修复 `\reflectbox{$\ddots$}` 在 KaTeX 中报错的问题
+ */
+function normalizeEscapedLatex(tex) {
+  let s = String(tex ?? "").trim();
+  if (!s) return "";
+
+  // 1. 修复双重转义的常见 LaTeX 命令（保留矩阵换行 \\）
+  s = s.replace(
+    /\\\\(frac|dfa?c|int|sum|prod|lim|sqrt|text|mathrm|mathbf|mathbb|mathcal|operatorname|begin|end|left|right|partial|infty|alpha|beta|gamma|delta|epsilon|varepsilon|theta|lambda|mu|pi|rho|sigma|tau|phi|varphi|Phi|omega|Delta|Sigma|Omega|implies|iff|leftrightarrow|Rightarrow|Leftarrow|to|mapsto|cdot|times|div|pm|mp|leqslant|geqslant|leq|geq|le|ge|neq|ne|approx|equiv|sim|propto|in|notin|subset|subseteq|cup|cap|emptyset|forall|exists|nabla|ln|log|exp|sin|cos|tan|cot|sec|csc|arcsin|arccos|arctan|arccot|quad|qquad|overline|bar|hat|tilde|vec|dots|cdots|ldots|vdots|ddots|circ|mid)\b/g,
+    "\\$1"
+  );
+  s = s.replace(/\\\\([\{\}_])/g, "\\$1");
+
+  // 2. 修复 \reflectbox{$\ddots$} -> \iddots / \ddots
+  s = s.replace(/\\reflectbox\s*\{\s*\$?\\ddots\$?\s*\}/g, "\\ddots");
+
+  // 3. 修复 \text{...} 内部包含裸下划线 _ 或 \\_ 导致 KaTeX ParseError 的问题（如挖空题 \text{[___]} 或 \text{\_\_\_}）
+  s = s.replace(/\\text\s*\{([^{}]*)\}/g, (full, inner) => {
+    if (inner.includes("_")) {
+      const safeInner = inner.replace(/\\*_/g, "\\_");
+      return `\\text{${safeInner}}`;
+    }
+    return full;
+  });
+
+  return s;
+}
+
+/**
+ * 调用 KaTeX 渲染纯 LaTeX 字符串，内置容错与中文括号/混合文本自适应
+ */
+function katexRenderSafe(rawTex, displayMode = false) {
+  const cleanTex = normalizeEscapedLatex(rawTex);
+  if (!cleanTex) return "";
+  const katexObj = typeof window !== "undefined" ? window.katex : globalThis.katex;
+  if (katexObj && typeof katexObj.renderToString === "function") {
+    try {
+      return katexObj.renderToString(cleanTex, {
+        displayMode: Boolean(displayMode),
+        throwOnError: false,
+        strict: false,
+        trust: true,
+        macros: KATEX_MACROS
+      });
+    } catch (err) {
+      return `<code class="katex-error-fallback" title="${escapeHtml(err.message)}">${escapeHtml(cleanTex)}</code>`;
+    }
+  }
+  return `<code class="katex-error-fallback">${escapeHtml(cleanTex)}</code>`;
+}
+
+// 常见 LaTeX 数学特征正则（用于智能识别未加 $ 的裸公式）
+const BARE_LATEX_FEATURE_RE =
+  /\\(frac|dfa?c|int|sum|prod|lim|sqrt|text|mathrm|mathbf|mathbb|mathcal|operatorname|begin|end|left|right|partial|infty|alpha|beta|gamma|delta|epsilon|varepsilon|theta|lambda|mu|pi|rho|sigma|tau|phi|varphi|Phi|omega|Delta|Sigma|Omega|implies|iff|leftrightarrow|Rightarrow|Leftarrow|to|mapsto|cdot|times|div|pm|mp|leqslant|geqslant|leq|geq|le|ge|neq|ne|approx|equiv|sim|propto|in|notin|subset|subseteq|cup|cap|emptyset|forall|exists|nabla|ln|log|exp|sin|cos|tan|cot|sec|csc|arcsin|arccos|arctan|arccot|quad|qquad|overline|bar|hat|tilde|vec|dots|cdots|ldots|vdots|ddots|circ|mid)\b|[_^]\{|[A-Za-z0-9\)\]]\^[0-9A-Za-z\-\+]|[A-Za-z]_[0-9A-Za-z]|\|[A-Z]\||A\^\*/;
+
+/**
+ * 专用公式渲染函数：
+ * - 用于渲染 `formulas.latex`、`forgotten_formulas`、`kp.formulas`、微练习选项、题目选项与标准答案等可能为纯裸 LaTeX 的字段
+ * - 规则：
+ *   1. 若字符串已包含 `$`、`\[`、`\(`，走完整的 `renderMathAndMarkdown()`；
+ *   2. 若字符串不含定界符，直接整串调用 `katex.renderToString(..., { displayMode, throwOnError: false, strict: false, trust: true })` 渲染！
+ */
+export function renderFormulaLatex(rawLatex, displayMode = true) {
+  if (rawLatex === null || rawLatex === undefined) return "";
+  let text = normalizeEscapedLatex(rawLatex);
+  if (!text) return "";
+
+  // 若整串被单个 `$ ... $` 或 `$$ ... $$` 包裹，且内部没有其余 `$`，剥离外层定界符后直接按指定 displayMode 渲染
+  if (text.startsWith("$$") && text.endsWith("$$") && text.slice(2, -2).indexOf("$$") === -1) {
+    return katexRenderSafe(text.slice(2, -2).trim(), displayMode);
+  }
+  if (
+    text.startsWith("$") &&
+    text.endsWith("$") &&
+    !text.startsWith("$$") &&
+    text.slice(1, -1).indexOf("$") === -1
+  ) {
+    return katexRenderSafe(text.slice(1, -1).trim(), displayMode);
+  }
+
+  // 若包含多段 $...$ 或 \[...\] 或 \(...\)，交给 renderMathAndMarkdown 处理
+  if (/\$|\\\[|\\\(/.test(text)) {
+    return renderMathAndMarkdown(text);
+  }
+
+  // 若是纯中文描述或损坏的非公式占位碎片，按普通文本渲染
+  if (
+    (!BARE_LATEX_FEATURE_RE.test(text) && /[\u4e00-\u9fa5]{3,}/.test(text) && !/[=<>±×÷]/.test(text)) ||
+    /^[,}\]A-E:]+(purple_notes|blue_notes|red_notes)?[:]*$/i.test(text)
+  ) {
+    return escapeHtml(text);
+  }
+
+  // 直接整串调用 KaTeX 渲染
+  return katexRenderSafe(text, displayMode);
+}
+
+/**
+ * 自动将一段不含 `$` 的中英混合文本中的裸 LaTeX 公式片段（如 `圈出 \sin\frac{\pi}{n}，利用 \lim_{n\to\infty}...`）包裹并替换为 KaTeX 占位符
+ */
+function extractBareLatexSegmentsInProse(str, pushMath) {
+  if (!BARE_LATEX_FEATURE_RE.test(str)) return str;
+
+  // 匹配连续的 LaTeX 数学片段：支持最多三层花括号嵌套（如 \frac{2^{\frac{k}{n}}}{1+\frac{1}{nk}}）及内部半角空格，遇到中文汉字或中文全角标点停止
+  const BRACE_3 = "\\{[^{}]*(?:\\{[^{}]*(?:\\{[^{}]*\\}[^{}]*)*\\}[^{}]*)*\\}";
+  const bareSegmentRegex = new RegExp(
+    `(?:[A-Za-z0-9_'’\\)\\]\\|\\+\\-\\*\\/=<>]*\\\\[a-zA-Z,|!;:]+(?:${BRACE_3}|[A-Za-z0-9_'’\\(\\)\\[\\]\\|\\+\\-\\*\\/=<>.,:\\^\\\\ ])*)+`,
+    "g"
+  );
+
+  return str.replace(bareSegmentRegex, (match) => {
+    const trimmed = match.trim();
+    if (!trimmed || !BARE_LATEX_FEATURE_RE.test(trimmed)) return match;
+    return pushMath(trimmed, false);
+  });
+}
+
+/**
+ * 通用 Markdown + KaTeX 混合渲染函数
+ * 严格遵守提取顺序：
+ * ① 先预处理反引号包裹的公式（`` `$...$` `` 或 `` `\frac{...}` ``）
+ * ② 提取块级 `$$ ... $$`
+ * ③ 提取块级 `\[ ... \]`
+ * ④ 提取行内 `\( ... \)`
+ * ⑤ 提取行内 `$ ... $`（兼容内部含 `\begin{...}...\end{...}` 的跨行公式，且绝不跨过已提取的块级占位符 `\uE000`）
+ * ⑥ 提取剩余未被定界符包裹的裸露 `\begin{aligned|align*|pmatrix|vmatrix|bmatrix|Bmatrix|cases|array|matrix}...\end{...}`
+ * ⑦ 智能扫描剩余普通文本中未加 `$` 的裸露 LaTeX 表达式（如早年笔记中的 `\frac{...}`、`\lim_{...}`）
+ * ⑧ 使用 Unicode 私有区占位符 `\uE000M{i}\uE001`，并在末尾循环还原确保 0 残留
  */
 export function renderMathAndMarkdown(rawText) {
   if (rawText === null || rawText === undefined) return "";
-  let text = String(rawText).trim();
+  let text = normalizeEscapedLatex(rawText);
   if (!text) return "";
+
+  // 若整段文本不含 $ / \[ / \(，但自身就是一条完整的纯 LaTeX 公式
+  if (!/\$|\\\[|\\\(/.test(text) && BARE_LATEX_FEATURE_RE.test(text)) {
+    const withoutTextCmd = text.replace(/\\text\s*\{[^}]*\}/g, "");
+    if (!/[\u4e00-\u9fa5]/.test(withoutTextCmd)) {
+      const isBlock = /\\begin\{(aligned|align\*?|pmatrix|vmatrix|bmatrix|Bmatrix|cases|array|matrix)\}/.test(text);
+      return katexRenderSafe(text, isBlock);
+    }
+  }
 
   const mathTokens = [];
   const pushMath = (tex, displayMode) => {
-    const id = `@@MATH_TOKEN_${mathTokens.length}@@`;
+    const id = `\uE000M${mathTokens.length}\uE001`;
     mathTokens.push({ id, tex, displayMode });
     return id;
   };
 
-  // A. 提取 $$ ... $$ 块级公式
+  // 0. 解除反引号对公式的误包裹：
+  // 0a. 仅当反引号内部本身不含反引号且整体是一条带 $...$ 的短文本时才剥离外层反引号（严格限制在单个 `...` 内部）
+  text = text.replace(/`([^`\n]+?)`/g, (full, codeInner) => {
+    if (/\$[^\$]+\$/.test(codeInner)) {
+      return codeInner;
+    }
+    if (BARE_LATEX_FEATURE_RE.test(codeInner) && !/[\u4e00-\u9fa5]/.test(codeInner.replace(/\\text\s*\{[^}]*\}/g, ""))) {
+      return pushMath(codeInner, false);
+    }
+    return full;
+  });
+
+  // ① 先提取块级 $$ ... $$
   text = text.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => pushMath(tex, true));
 
-  // B. 提取 \[ ... \] 块级公式
+  // ② 再提取块级 \[ ... \]
   text = text.replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => pushMath(tex, true));
 
-  // C. 提取独立裸露的 \begin{aligned|pmatrix|vmatrix|cases|array|matrix} ... \end{...}
+  // ③ 再提取行内 \( ... \)
+  text = text.replace(/\\\(([\s\S]+?)\\\)/g, (_, tex) => pushMath(tex, false));
+
+  // ④ 再提取行内 $ ... $
+  // 4a. 优先匹配内部带有 \begin{...}...\end{...} 的可能跨行的 $...$（禁止跨过已提取的 \uE000 占位符）
+  text = text.replace(
+    /\$((?:[^\$\uE000\uE001]|\\\$)*?\\begin\{[a-zA-Z\*]+\}(?:[^\$\uE000\uE001]|\\\$)*?\\end\{[a-zA-Z\*]+\}(?:[^\$\uE000\uE001]|\\\$)*?)\$/g,
+    (_, tex) => pushMath(tex, false)
+  );
+  // 4b. 再匹配单行内的 $...$（严格禁止跨换行 \n 或跨已提取的 \uE000 占位符，彻底杜绝两个不同行的孤立 $ 吞并中间的块级公式占位符！）
+  text = text.replace(/\$([^\$\n\uE000\uE001]+?)\$/g, (full, tex) => {
+    const trimmed = tex.trim();
+    if (!trimmed) return full;
+    return pushMath(trimmed, false);
+  });
+
+  // ⑤ 提取剩余未被 $...$ 包裹的裸露 \begin{...}...\end{...} 环境
   text = text.replace(
     /\\begin\{(aligned|align\*?|pmatrix|vmatrix|bmatrix|Bmatrix|cases|array|matrix)\}([\s\S]+?)\\end\{\1\}/g,
     (full) => pushMath(full, true)
   );
 
-  // D. 提取 \( ... \) 行内公式
-  text = text.replace(/\\\(([\s\S]+?)\\\)/g, (_, tex) => pushMath(tex, false));
-
-  // E. 提取 $ ... $ 行内公式 (允许跨度但避免误伤普通货币)
-  text = text.replace(/\$([^\$\n]+?)\$/g, (_, tex) => pushMath(tex, false));
+  // ⑥ 智能扫描剩余文本中未写 `$` 定界符的裸露 LaTeX 片段（按占位符切分，只处理非占位符的普通文本段）
+  if (BARE_LATEX_FEATURE_RE.test(text)) {
+    const parts = text.split(/(\uE000M\d+\uE001)/g);
+    text = parts
+      .map((seg) => (seg.startsWith("\uE000M") ? seg : extractBareLatexSegmentsInProse(seg, pushMath)))
+      .join("");
+  }
 
   // F. 转义剩余普通文本并做轻量 Markdown 排版
   let safe = escapeHtml(text);
   // 粗体 **...**
-  safe = safe.replace(/\*\*([^\*]+?)\*\*/g, "<strong>$1</strong>");
+  safe = safe.replace(/\*\*([^\*\n]+?)\*\*/g, "<strong>$1</strong>");
   // 行内代码 `...`
-  safe = safe.replace(/`([^`]+?)`/g, "<code>$1</code>");
+  safe = safe.replace(/`([^`\n]+?)`/g, "<code>$1</code>");
   // 标题 ### / ####
   safe = safe.replace(/^####\s+(.+)$/gm, "<h5>$1</h5>");
   safe = safe.replace(/^###\s+(.+)$/gm, "<h4>$1</h4>");
   // 换行
   safe = safe.replace(/\n/g, "<br/>");
 
-  // G. 还原并调用 KaTeX 渲染所有数学 Token
-  const hasKatex = typeof window.katex !== "undefined";
-  for (const item of mathTokens) {
-    let rendered = "";
-    const cleanTex = item.tex.trim();
-    if (hasKatex) {
-      try {
-        rendered = window.katex.renderToString(cleanTex, {
-          displayMode: item.displayMode,
-          throwOnError: false,
-          strict: false,
-          trust: true,
-          macros: {
-            "\\dd": "\\,\\mathrm{d}",
-            "\\e": "\\mathrm{e}",
-            "\\R": "\\mathbb{R}",
-            "\\N": "\\mathbb{N}",
-            "\\Z": "\\mathbb{Z}",
-            "\\arccot": "\\operatorname{arccot}",
-            "\\arcsinh": "\\operatorname{arcsinh}",
-            "\\tr": "\\operatorname{tr}",
-            "\\rank": "\\operatorname{rank}",
-            "\\Cov": "\\operatorname{Cov}",
-            "\\Var": "\\operatorname{Var}"
-          }
-        });
-      } catch (err) {
-        rendered = `<code class="katex-error-fallback" title="${escapeHtml(err.message)}">${escapeHtml(cleanTex)}</code>`;
+  // G. 循环还原所有私有区占位符（确保 0 残留）
+  for (let pass = 0; pass < 3; pass++) {
+    if (!safe.includes("\uE000M")) break;
+    for (let i = mathTokens.length - 1; i >= 0; i--) {
+      const item = mathTokens[i];
+      if (safe.includes(item.id)) {
+        let rawTex = item.tex;
+        if (rawTex.includes("\uE000M")) {
+          rawTex = rawTex.replace(/\uE000M(\d+)\uE001/g, (_, idx) => mathTokens[Number(idx)]?.tex || "");
+        }
+        const rendered = katexRenderSafe(rawTex, item.displayMode);
+        safe = safe.split(item.id).join(rendered);
       }
-    } else {
-      rendered = `<code class="katex-error-fallback">${escapeHtml(cleanTex)}</code>`;
     }
-    safe = safe.replace(item.id, () => rendered);
   }
 
   return safe;
