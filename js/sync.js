@@ -14,7 +14,7 @@ export function getGhConfig() {
   } catch {}
   return {
     mode: "auto", // 'auto' | 'github' | 'local'
-    repo: "",     // e.g. 'username/kaoyan-396-data'
+    repo: "Mochen1021/kaoyan-396-data",
     branch: "main",
     token: ""
   };
