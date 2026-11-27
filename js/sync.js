@@ -258,7 +258,57 @@ export function mergeProgressObjects(localP, remoteP) {
 }
 
 /**
- * GitHub Contents API 请求封装
+ * GitHub Raw 流极速拉取 JSON 或二进制图片（单次请求直达、享受 HTTP gzip/br 压缩、无 1MB Base64 二次请求开销）
+ */
+export async function githubGetRawJson(relPath, cfg = getGhConfig()) {
+  if (!cfg.repo || !cfg.token) {
+    throw new Error("未配置 GitHub 私有仓库名或 PAT Token");
+  }
+  const cleanPath = relPath.replace(/^\/+/, "");
+  const branch = encodeURIComponent(cfg.branch || "main");
+  const url = `https://api.github.com/repos/${cfg.repo.trim()}/contents/${cleanPath}?ref=${branch}`;
+
+  const res = await fetch(url, {
+    headers: {
+      Accept: "application/vnd.github.raw+json",
+      Authorization: `Bearer ${cfg.token.trim()}`,
+      "X-GitHub-Api-Version": "2022-11-28"
+    }
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`GitHub Raw GET ${cleanPath} 失败 (${res.status}): ${errText.slice(0, 120)}`);
+  }
+  return await res.json();
+}
+
+export async function githubGetRawBlobDataUrl(relPath, cfg = getGhConfig()) {
+  const cleanPath = relPath.replace(/^\/+/, "");
+  const branch = encodeURIComponent(cfg.branch || "main");
+  const url = `https://api.github.com/repos/${cfg.repo.trim()}/contents/${cleanPath}?ref=${branch}`;
+
+  const res = await fetch(url, {
+    headers: {
+      Accept: "application/vnd.github.raw",
+      Authorization: `Bearer ${cfg.token.trim()}`,
+      "X-GitHub-Api-Version": "2022-11-28"
+    }
+  });
+  if (!res.ok) {
+    throw new Error(`加载图片失败 (${res.status})`);
+  }
+  const blob = await res.blob();
+  return await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+/**
+ * GitHub Contents API 请求封装（用于需要获取远端 SHA 的读写同步，如 sync/progress.json 与 sync/ai.json）
  */
 export async function githubGetFile(relPath, cfg = getGhConfig()) {
   if (!cfg.repo || !cfg.token) {
@@ -411,15 +461,15 @@ export async function loadAllStudyBundles(onStatusChange) {
   let localPrefixUsed = "../dist_private";
   let catalog = null;
 
-  // 1. 优先根据配置尝试 GitHub 或 Local
+  // 1. 优先根据配置尝试 GitHub 或 Local (使用极速 Raw 流拉取 catalog.json)
   if (cfg.mode !== "local" && cfg.repo && cfg.token) {
     try {
-      if (onStatusChange) onStatusChange("syncing", "连接私有库...");
-      const catFile = await githubGetFile("data/catalog.json", cfg);
-      if (catFile) {
-        catalog = catFile.json();
+      if (onStatusChange) onStatusChange("syncing", "连接私有库 (1/7)...");
+      const rawCat = await githubGetRawJson("data/catalog.json", cfg);
+      if (rawCat) {
+        catalog = rawCat;
         activeSource = "github";
-        await idbPut("bundles", { key: "catalog", sha: catFile.sha, data: catalog });
+        await idbPut("bundles", { key: "catalog", sha: rawCat.generated_at || "v1.7", data: catalog });
       }
     } catch (err) {
       console.warn("GitHub 私有库拉取失败，尝试读取 IndexedDB 离线缓存:", err.message);
@@ -451,23 +501,31 @@ export async function loadAllStudyBundles(onStatusChange) {
     return { ok: false, activeSource: "none" };
   }
 
-  // 通用分片加载器（对比 SHA 决定走 IndexedDB 缓存还是拉取新版本）
-  async function loadBundleByMeta(bundleKey, relPath, expectedSha) {
+  const totalBundles = (catalog.books?.length || 4) + 2;
+  let loadedCount = 0;
+
+  // 通用分片加载器（对比 SHA 决定走 IndexedDB 秒开缓存还是通过 Raw 流极速拉取新版本）
+  async function loadBundleByMeta(bundleKey, label, relPath, expectedSha) {
     const cached = await idbGet("bundles", bundleKey);
     if (cached && cached.data && (activeSource === "idb_offline" || (expectedSha && cached.sha === expectedSha))) {
+      loadedCount++;
+      if (onStatusChange) onStatusChange("syncing", `秒读缓存 ${label} (${loadedCount}/${totalBundles})`);
       return cached.data;
     }
     if (activeSource === "github") {
-      const f = await githubGetFile(relPath, cfg);
-      if (f) {
-        const json = f.json();
-        await idbPut("bundles", { key: bundleKey, sha: expectedSha || f.sha, data: json });
+      if (onStatusChange) onStatusChange("syncing", `下载 ${label} (${loadedCount + 1}/${totalBundles})...`);
+      const json = await githubGetRawJson(relPath, cfg);
+      if (json) {
+        loadedCount++;
+        if (onStatusChange) onStatusChange("syncing", `已缓存 ${label} (${loadedCount}/${totalBundles})`);
+        await idbPut("bundles", { key: bundleKey, sha: expectedSha || "raw", data: json });
         return json;
       }
     } else if (activeSource === "local") {
       const res = await fetch(`${localPrefixUsed}/${relPath}`);
       if (res.ok) {
         const json = await res.json();
+        loadedCount++;
         await idbPut("bundles", { key: bundleKey, sha: expectedSha || "local", data: json });
         return json;
       }
@@ -475,17 +533,19 @@ export async function loadAllStudyBundles(onStatusChange) {
     return cached ? cached.data : null;
   }
 
-  // 4. 并行加载所有逻辑书目包、全量公式包与实战辨析题包
+  // 4. 并行极速加载所有逻辑书目包、全量公式包与实战辨析题包
   const bookPromises = (catalog.books || []).map((b) =>
-    loadBundleByMeta(`book_${b.slug}`, b.path, b.sha)
+    loadBundleByMeta(`book_${b.slug}`, b.short_title || b.slug, b.path, b.sha)
   );
   const formulasPromise = loadBundleByMeta(
     "formulas",
+    "全量公式库",
     catalog.formulas_bundle?.path || "data/formulas.json",
     catalog.formulas_bundle?.sha
   );
   const drillsPromise = loadBundleByMeta(
     "formula_drills",
+    "实战辨析题",
     catalog.formula_drills_bundle?.path || "data/formula_drills.json",
     catalog.formula_drills_bundle?.sha
   );
@@ -535,12 +595,10 @@ export async function loadPrivateWebpImageUrl(relImgPath, runtimeState) {
     return `${prefix}/${cleanPath}`;
   }
 
-  // 3. 通过 GitHub Contents API 按需拉取该张单页 WebP 并缓存至 IndexedDB
+  // 3. 通过 GitHub Raw 流极速按需拉取该张单页 WebP 并缓存至 IndexedDB
   if (cfg.repo && cfg.token) {
-    const file = await githubGetFile(cleanPath, cfg);
-    if (file && file.contentBase64) {
-      const cleanB64 = file.contentBase64.replace(/\s+/g, "");
-      const dataUrl = `data:image/webp;base64,${cleanB64}`;
+    const dataUrl = await githubGetRawBlobDataUrl(cleanPath, cfg);
+    if (dataUrl) {
       await idbPut("images", { path: cleanPath, dataUrl, cached_at: Date.now() });
       return dataUrl;
     }

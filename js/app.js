@@ -258,6 +258,10 @@ function updateSyncIndicator(state, text) {
   if (lbl) {
     lbl.textContent = text;
   }
+  const ghLog = document.getElementById("gh-sync-log");
+  if (ghLog && state === "syncing") {
+    ghLog.textContent = `⚡ ${text}`;
+  }
 }
 
 export function triggerDebouncedCloudSync() {
