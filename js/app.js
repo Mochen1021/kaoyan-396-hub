@@ -9,6 +9,8 @@ import {
   escapeHtml,
   renderMathAndMarkdown,
   renderFormulaLatex,
+  normalizeSearchText,
+  matchesNormalizedQuery,
   idbClearAll,
   showToast,
   formatSeconds,
@@ -174,9 +176,14 @@ function initThemeAndDeviceMode() {
     });
   }
 
+  let resizeTimer = null;
   window.addEventListener("resize", () => {
     if (STATE.deviceMode === "auto") {
       applyDeviceMode("auto");
+    }
+    if (STATE.activeView === "formulas") {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => adjustFormulaCardsLayout(), 120);
     }
   });
 }
@@ -349,6 +356,8 @@ function initNavigationAndTopbar() {
       renderDashboardView();
     } else if (navKey === "practice") {
       setTimeout(() => STATE.pencilCtrl?.resizeAll(), 50);
+    } else if (navKey === "formulas") {
+      setTimeout(() => adjustFormulaCardsLayout(), 40);
     }
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -1862,7 +1871,7 @@ function initFormulasAndFlashcardsEvents() {
 }
 
 function getFilteredFormulas() {
-  const qStr = STATE.formulaSearchQuery.toLowerCase();
+  const qStr = STATE.formulaSearchQuery;
   return STATE.formulas.filter((f) => {
     if (STATE.formulaSubFilter !== "ALL" && f.subject !== STATE.formulaSubFilter) return false;
     if (STATE.formulaCatFilter === "formula" && f.item_category !== "formula") return false;
@@ -1874,10 +1883,84 @@ function getFilteredFormulas() {
     }
 
     if (qStr) {
-      const hay = `${f.name} ${f.chapter_name} ${f.section_name} ${f.latex} ${f.symbol_glossary_md} ${f.conditions_md} ${f.common_traps_md} ${f.counterexamples_md}`.toLowerCase();
-      if (!hay.includes(qStr)) return false;
+      const hay = `${f.name} ${f.chapter_name} ${f.section_name} ${f.latex} ${f.symbol_glossary_md} ${f.conditions_md} ${f.common_traps_md} ${f.counterexamples_md}`;
+      if (!matchesNormalizedQuery(hay, qStr)) return false;
     }
     return true;
+  });
+}
+
+/**
+ * 静态预判公式卡是否应直接跨全行 (.card-wide)：
+ * 包含多列矩阵、长 aligned/cases 块、或单行 LaTeX 较长时直接判为宽卡
+ */
+function shouldFormulaBeWide(f, totalFilteredCount) {
+  if (totalFilteredCount === 1) return true;
+  const tex = String(f.latex || "");
+  if (/\\begin\{(aligned|align\*?|pmatrix|vmatrix|bmatrix|Bmatrix|array|cases)\}/.test(tex)) {
+    return true;
+  }
+  const lines = tex.split(/\\\\|\n/);
+  const maxLineLen = Math.max(...lines.map((l) => l.replace(/\\(text|mathrm|left|right|quad|qquad|displaystyle)\b/g, "").length));
+  return maxLineLen >= 68;
+}
+
+/**
+ * KaTeX 渲染完成后的双帧自适应排布引擎：
+ * 1) 实测所有非宽卡的 .fc-latex-box / .katex-display：若 scrollWidth > clientWidth + 4，立即升级为 .card-wide 独占一整行；
+ * 2) 独占全行后（含手机/窄屏），若仍有极个别超长公式 scrollWidth > clientWidth + 2，按比例微缩该公式 .katex 字号至贴合容器宽度（下限 0.78em），彻底消灭横向拖动！
+ */
+function adjustFormulaCardsLayout() {
+  const container = document.getElementById("formulas-list-container");
+  if (!container) return;
+
+  requestAnimationFrame(() => {
+    const cards = container.querySelectorAll(".formula-card");
+    cards.forEach((card) => {
+      if (card.classList.contains("card-wide")) return;
+      const box = card.querySelector(".fc-latex-box");
+      if (!box) return;
+      const kd = box.querySelector(".katex-display") || box;
+      if (box.scrollWidth > box.clientWidth + 4 || kd.scrollWidth > kd.clientWidth + 4) {
+        card.classList.add("card-wide");
+      }
+    });
+
+    // 第二帧：等待 .card-wide 跨行重排生效后，对仍溢出的窄屏长公式做等比字号微缩
+    requestAnimationFrame(() => {
+      const boxes = container.querySelectorAll(".fc-latex-box");
+      boxes.forEach((box) => {
+        const katexTargets = box.querySelectorAll(".katex-display > .katex, :scope > .katex");
+        katexTargets.forEach((kt) => {
+          kt.style.fontSize = "";
+        });
+
+        const availW = box.clientWidth - 8;
+        if (availW <= 60) return;
+
+        // 逐个检测块级或顶层 .katex 节点
+        const displays = box.querySelectorAll(".katex-display");
+        if (displays.length > 0) {
+          displays.forEach((disp) => {
+            const kt = disp.querySelector(".katex");
+            if (!kt) return;
+            const sw = Math.max(disp.scrollWidth, kt.scrollWidth);
+            if (sw > availW + 2) {
+              const ratio = availW / sw;
+              const scaledEm = Math.max(0.78, Number((1.15 * ratio).toFixed(3)));
+              kt.style.setProperty("font-size", `${scaledEm}em`, "important");
+            }
+          });
+        } else if (box.scrollWidth > box.clientWidth + 2) {
+          const kt = box.querySelector(".katex");
+          if (kt) {
+            const ratio = availW / box.scrollWidth;
+            const scaledEm = Math.max(0.78, Number((1.1 * ratio).toFixed(3)));
+            kt.style.setProperty("font-size", `${scaledEm}em`, "important");
+          }
+        }
+      });
+    });
   });
 }
 
@@ -1905,7 +1988,8 @@ function renderFormulasLibrary() {
     return;
   }
 
-  container.innerHTML = list.map((f) => renderSingleFormulaCardHtml(f)).join("");
+  container.innerHTML = list.map((f) => renderSingleFormulaCardHtml(f, list.length)).join("");
+  adjustFormulaCardsLayout();
 
   // 异步加载卡片中的规范标尺函数图 (优先渲染规范函数图像)
   container.querySelectorAll("img[data-lazy-plot]").forEach(async (imgEl) => {
@@ -1957,7 +2041,7 @@ function renderFormulasLibrary() {
   });
 }
 
-function renderSingleFormulaCardHtml(f) {
+function renderSingleFormulaCardHtml(f, totalFilteredCount = 2) {
   const catMap = {
     formula: { label: "📐 核心公式", cls: "cat-formula", badge: "badge-indigo" },
     concept: { label: "🧠 易混概念辨析", cls: "cat-concept", badge: "badge-purple" },
@@ -1968,9 +2052,10 @@ function renderSingleFormulaCardHtml(f) {
   const forgetCnt = (f.error_forget_count || 0) + (STATE.progress.formula_records?.[f.formula_id]?.forgets || 0);
   const relCount = (f.related_q_ids || []).length;
   const atomicDrillCount = STATE.drills.filter((d) => d.formula_id === f.formula_id).length;
+  const wideCls = shouldFormulaBeWide(f, totalFilteredCount) ? "card-wide" : "";
 
   return `
-    <article class="formula-card ${catInfo.cls}">
+    <article class="formula-card ${catInfo.cls} ${wideCls}" data-formula-id="${escapeHtml(f.formula_id)}">
       <div class="fc-card-head">
         <div class="fc-title-area">
           <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center;">
@@ -2035,21 +2120,22 @@ function renderSingleFormulaCardHtml(f) {
 function renderGlobalCrossSearchResults(query) {
   const box = document.getElementById("global-search-cross-results");
   if (!box) return;
-  if (!query || query.length < 2) {
+  if (!query || normalizeSearchText(query).length < 2) {
     box.classList.add("hidden");
     return;
   }
 
-  const qLower = query.toLowerCase();
   const matchedKps = STATE.allKps
-    .filter((k) => `${k.title} ${k.content_md} ${k.purple_notes} ${k.red_notes}`.toLowerCase().includes(qLower))
+    .filter((k) =>
+      matchesNormalizedQuery(`${k.title} ${k.chapter_name} ${k.content_md} ${k.purple_notes} ${k.red_notes}`, query)
+    )
     .slice(0, 6);
   const matchedQs = STATE.allQuestions
-    .filter(
-      (q) =>
-        `${q.question_code} ${q.stem_md} ${(q.topic_tags || []).join(" ")} ${(q.error_tags || []).join(" ")}`
-          .toLowerCase()
-          .includes(qLower)
+    .filter((q) =>
+      matchesNormalizedQuery(
+        `${q.question_code} ${q.chapter_name} ${q.stem_md} ${(q.topic_tags || []).join(" ")} ${(q.error_tags || []).join(" ")}`,
+        query
+      )
     )
     .slice(0, 12);
 
@@ -2276,15 +2362,16 @@ function buildDrillsQueue() {
     formulaWeightMap.set(f.formula_id, getFormulaCurrentWeight(f, STATE.progress));
   }
 
-  // 更新双轨模式题量统计与单表专项横幅
+  // 更新三轨模式题量统计与单表专项横幅
   const pureTotal = STATE.drills.filter((d) => (d.practice_tier || "pure_memory") === "pure_memory").length;
+  const firstTotal = STATE.drills.filter((d) => d.practice_tier === "first_step").length;
   const applyTotal = STATE.drills.filter((d) => d.practice_tier === "quick_apply").length;
   const pureEl = document.getElementById("tier-count-pure");
+  const firstEl = document.getElementById("tier-count-first");
   const applyEl = document.getElementById("tier-count-apply");
-  const allEl = document.getElementById("tier-count-all");
-  if (pureEl) pureEl.textContent = `${pureTotal} 题 · 0具体数字运算 · 5秒秒判`;
-  if (applyEl) applyEl.textContent = `${applyTotal} 题 · 轻量代入求值 · 练手感`;
-  if (allEl) allEl.textContent = `全部 ${STATE.drills.length} 题综合随机`;
+  if (pureEl) pureEl.textContent = `${pureTotal} 题 · 纯公式/口诀/概念`;
+  if (firstEl) firstEl.textContent = `${firstTotal} 题 · 错题/紫笔 5秒定武器`;
+  if (applyEl) applyEl.textContent = `${applyTotal} 题 · 带具体数轻量应用`;
 
   const focusedBar = document.getElementById("drill-focused-formula-bar");
   const focusedTitle = document.getElementById("drill-focused-formula-title");
@@ -2362,13 +2449,23 @@ function renderCurrentDrillItem() {
     match_pair: "🔗 概念-公式/等价条件速配连连看"
   };
 
-  // 双轨模式徽章 + 原子级细分标签 atomic_tag 小徽章
+  // 三轨模式徽章 + 原子级细分标签 atomic_tag 小徽章
   const tierBadge = document.getElementById("drill-tier-badge");
   if (tierBadge) {
-    const isApply = d.practice_tier === "quick_apply";
-    tierBadge.textContent = isApply ? "🧮 公式代入小计算" : "⚡ 碎片秒刷";
-    tierBadge.className = isApply ? "badge badge-blue" : "badge badge-indigo";
+    if (d.practice_tier === "first_step") {
+      tierBadge.textContent = "💡 破题第一思路";
+      tierBadge.className = "badge badge-purple";
+    } else if (d.practice_tier === "quick_apply") {
+      tierBadge.textContent = "🧮 公式代入小计算";
+      tierBadge.className = "badge badge-blue";
+    } else {
+      tierBadge.textContent = "⚡ 碎片秒刷";
+      tierBadge.className = "badge badge-indigo";
+    }
   }
+
+  // 隐藏上一题的原题穿透按钮
+  document.getElementById("drill-source-q-action")?.classList.add("hidden");
 
   const atomicBadge = document.getElementById("drill-atomic-tag-badge");
   if (atomicBadge) {
@@ -2568,9 +2665,184 @@ function recordDrillOutcome(d, isCorrect) {
     document.getElementById("drill-explanation").innerHTML = `💡 <strong>完整辨析：</strong>${renderMathAndMarkdown(
       d.explanation_md
     )}`;
+
+    // 若该题关联原题 source_q_id（如 💡 破题第一思路），展示「🔍 查看原题完整解析与四色手写图」穿透按钮
+    const sqWrap = document.getElementById("drill-source-q-action");
+    const sqBtn = document.getElementById("drill-open-source-q-btn");
+    if (sqWrap && sqBtn) {
+      if (d.source_q_id && STATE.questionMap.has(d.source_q_id)) {
+        sqWrap.classList.remove("hidden");
+        sqBtn.onclick = () => openSourceQuestionModal(d.source_q_id);
+      } else {
+        sqWrap.classList.add("hidden");
+      }
+    }
   }
 
   triggerDebouncedCloudSync();
+}
+
+/**
+ * 🔍 破题第一思路 -> 原题完整解析与四色手写图弹窗（关闭后无损回到当前微练习进度）
+ */
+function openSourceQuestionModal(qId) {
+  const q = STATE.questionMap.get(qId);
+  if (!q) {
+    showToast("未在题库中找到对应原题");
+    return;
+  }
+
+  openModal("modal-source-question");
+  const bookTitleMap = {
+    zyx_27_800: "800题",
+    zyx_27_base: "基础讲义",
+    zyx_27_qh: "强化讲义",
+    zyx_27_zero: "零基础三角"
+  };
+  const titleStr = `${bookTitleMap[q.book_slug] || q.book_slug} · #${q.question_code} (${q.subject} · ${q.chapter_name})`;
+  document.getElementById("sq-modal-title").textContent = `🔍 原题复盘：${titleStr}`;
+
+  const optsHtml = q.is_multiple_choice
+    ? `<div class="q-options-list" style="margin-top:0.85rem;">
+         ${Object.entries(q.options || {})
+           .filter(([, v]) => String(v).trim() !== "")
+           .map(
+             ([k, v]) => `
+           <div class="option-item locked ${k === q.standard_answer ? "correct" : ""}">
+             <span class="option-key">${escapeHtml(k)}</span>
+             <div class="option-tex math-prose">${renderFormulaLatex(v, false)}</div>
+           </div>`
+           )
+           .join("")}
+       </div>`
+    : "";
+
+  // 多轮四色笔记
+  const passNodesHtml = (q.pass_notes || [])
+    .map((pn) => {
+      const passTitle = pn.pass_num === 1 ? "一刷原书记录" : pn.pass_num === 2 ? "二刷合订本记录" : `第${pn.pass_num}轮`;
+      const lines = [];
+      if (pn.blue_choice || pn.blue_notes) {
+        lines.push(
+          `<div class="note-line pen-blue"><strong>🔵 蓝笔初选与思路：</strong><div class="math-prose">${
+            pn.blue_choice ? `[初选 <b>${escapeHtml(pn.blue_choice)}</b>] ` : ""
+          }${renderMathAndMarkdown(pn.blue_notes || "")}</div></div>`
+        );
+      }
+      if (pn.purple_notes || pn.forgotten_formulas?.length) {
+        const ffStr = (pn.forgotten_formulas || []).map((x) => renderFormulaLatex(x, false)).join(" ； ");
+        lines.push(
+          `<div class="note-line pen-purple"><strong>🟣 紫笔启发与忘公式：</strong><div class="math-prose">${renderMathAndMarkdown(
+            pn.purple_notes || ""
+          )}${ffStr ? `<br/>曾忘公式：${ffStr}` : ""}</div></div>`
+        );
+      }
+      if (pn.red_notes || pn.had_error) {
+        lines.push(
+          `<div class="note-line pen-red"><strong>🔴 红笔错因：</strong><div class="math-prose">${renderMathAndMarkdown(
+            pn.red_notes || "当年本题做错"
+          )}</div></div>`
+        );
+      }
+      return `
+        <div class="timeline-node" style="margin-bottom:0.65rem;">
+          <div class="timeline-node-head">
+            <span class="pass-badge ${pn.pass_num === 2 ? "pass-2" : ""}">${escapeHtml(passTitle)}</span>
+          </div>
+          <div class="four-color-notes-stack">${lines.join("") || '<span class="text-muted">无额外红/紫笔批注</span>'}</div>
+        </div>
+      `;
+    })
+    .join("");
+
+  // 收集原页高清图触发器
+  const imgBtns = [];
+  const seen = new Set();
+  if (q.annotated_img) {
+    seen.add(q.annotated_img);
+    imgBtns.push({ label: "🖼️ 查看一刷四色手写原页图", path: q.annotated_img, title: `${titleStr} · 一刷四色手写原页` });
+  }
+  for (const pn of q.pass_notes || []) {
+    if (pn.annotated_img && !seen.has(pn.annotated_img)) {
+      seen.add(pn.annotated_img);
+      imgBtns.push({
+        label: `🖼️ 查看${pn.pass_num === 2 ? "二刷" : `第${pn.pass_num}轮`}四色手写原页图`,
+        path: pn.annotated_img,
+        title: `${titleStr} · 第${pn.pass_num}轮四色手写原页`
+      });
+    }
+  }
+  if (q.blank_img && !seen.has(q.blank_img)) {
+    imgBtns.push({ label: "📄 查看纯空白原书扫描页", path: q.blank_img, title: `${titleStr} · 空白原页` });
+  }
+
+  const body = document.getElementById("sq-modal-body");
+  body.innerHTML = `
+    <div class="q-stem-content math-prose" style="background:var(--bg-elevated);padding:1rem 1.2rem;border-radius:12px;">
+      ${renderMathAndMarkdown(q.stem_md)}
+    </div>
+    ${optsHtml}
+    <div style="margin-top:1rem;">
+      <div class="official-answer-line">
+        <span>✅ 100% 官方标准答案：</span>
+        <strong class="std-answer-pill math-prose">${renderFormulaLatex(q.standard_answer || "见解析", false)}</strong>
+      </div>
+      <div class="official-solution-content math-prose">${renderMathAndMarkdown(q.standard_solution_md || "请查看下方手写原页图")}</div>
+    </div>
+    ${
+      passNodesHtml
+        ? `<div style="margin-top:1.1rem;">
+             <h4 style="margin-bottom:0.55rem;">🎨 多轮历史四色笔记时间轴</h4>
+             ${passNodesHtml}
+           </div>`
+        : ""
+    }
+    ${
+      imgBtns.length
+        ? `<div style="margin-top:1rem;display:flex;flex-wrap:wrap;gap:0.5rem;">
+             ${imgBtns
+               .map(
+                 (b, i) =>
+                   `<button type="button" class="btn btn-sm ${i === 0 ? "btn-primary" : "btn-secondary"}" data-sq-img="${escapeHtml(
+                     b.path
+                   )}" data-sq-title="${escapeHtml(b.title)}">${escapeHtml(b.label)}</button>`
+               )
+               .join("")}
+           </div>
+           <div id="sq-inline-img-preview" class="annotated-preview-container hidden" style="margin-top:0.85rem;"></div>`
+        : ""
+    }
+  `;
+
+  body.querySelectorAll("button[data-sq-img]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const p = btn.getAttribute("data-sq-img");
+      const t = btn.getAttribute("data-sq-title");
+      const preview = document.getElementById("sq-inline-img-preview");
+      preview.classList.remove("hidden");
+      preview.innerHTML = `<div class="empty-hint">⏳ 正在按需拉取高清 WebP 原页...</div>`;
+      try {
+        const url = await loadPrivateWebpImageUrl(p, STATE);
+        preview.innerHTML = `<img src="${url}" alt="${escapeHtml(t)}" title="点击全屏放大" style="max-width:100%;border-radius:8px;cursor:zoom-in;" />`;
+        preview.querySelector("img")?.addEventListener("click", () => openHighResImageModal(p, t));
+      } catch (err) {
+        preview.innerHTML = `<div class="empty-hint">⚠️ ${escapeHtml(err.message)}</div>`;
+      }
+    });
+  });
+
+  const jumpBtn = document.getElementById("sq-jump-practice-btn");
+  if (jumpBtn) {
+    jumpBtn.onclick = () => {
+      closeModal("modal-source-question");
+      STATE.practiceQueue = [q];
+      STATE.currentIndex = 0;
+      window.switchAppView("practice");
+      renderCurrentPracticeQuestion();
+      renderQuestionSheetSidebar();
+      showToast(`🎯 已载入原题 #${q.question_code}`);
+    };
+  }
 }
 
 // ==================== 11. 模块 5：🧭 基础详解 × 强化 `[强化归纳]` 题型方法融合 ====================
@@ -2603,7 +2875,7 @@ function renderKnowledgeFusionList() {
   const container = document.getElementById("kp-list-container");
   if (!container) return;
 
-  const qLower = STATE.kpSearchQuery.toLowerCase();
+  const qQuery = STATE.kpSearchQuery;
   const filtered = STATE.allKps.filter((kp) => {
     if (STATE.kpSubFilter !== "ALL" && kp.subject !== STATE.kpSubFilter) return false;
     if (STATE.kpSrcFilter === "zyx_27_base" && kp.book_slug !== "zyx_27_base") return false;
@@ -2611,9 +2883,9 @@ function renderKnowledgeFusionList() {
     if (STATE.kpSrcFilter === "zyx_27_zero" && kp.book_slug !== "zyx_27_zero") return false;
     if (STATE.kpSrcFilter === "notes_only" && !kp.blue_notes && !kp.purple_notes && !kp.red_notes) return false;
 
-    if (qLower) {
-      const hay = `${kp.title} ${kp.chapter_name} ${kp.content_md} ${kp.blue_notes} ${kp.purple_notes} ${kp.red_notes}`.toLowerCase();
-      if (!hay.includes(qLower)) return false;
+    if (qQuery) {
+      const hay = `${kp.title} ${kp.chapter_name} ${kp.content_md} ${kp.blue_notes} ${kp.purple_notes} ${kp.red_notes}`;
+      if (!matchesNormalizedQuery(hay, qQuery)) return false;
     }
     return true;
   });

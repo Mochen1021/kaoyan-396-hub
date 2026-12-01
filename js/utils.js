@@ -397,3 +397,31 @@ export function todayDateKey() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
+
+/**
+ * 全站搜索文本归一化工具函数：
+ * 剥离空白字符、$、\mathrm、\text、\operatorname、\mathbf、\mathbb、\mathcal、\left、\right、反斜杠、花括号、常见标点噪声并转小写
+ * 例："去 $x$" -> "去x"，"$p$-积分" -> "p积分"，"$\sin x$" -> "sinx"
+ */
+export function normalizeSearchText(str) {
+  if (str === null || str === undefined) return "";
+  return String(str)
+    .toLowerCase()
+    .replace(/\\(mathrm|text|operatorname|mathbf|mathbb|mathcal|left|right|displaystyle|quad|qquad|,|;|!)/g, "")
+    .replace(/[\$\\\{\}\(\)\[\]\s\-_·•—–,，。、；;：:！!？?'"“”‘’`]/g, "");
+}
+
+/**
+ * 支持多关键词（空格切分，全部命中的 AND 逻辑）的归一化搜索匹配
+ */
+export function matchesNormalizedQuery(haystack, rawQuery) {
+  const q = String(rawQuery || "").trim();
+  if (!q) return true;
+  const normHay = normalizeSearchText(haystack);
+  const terms = q
+    .split(/\s+/)
+    .map((t) => normalizeSearchText(t))
+    .filter(Boolean);
+  if (terms.length === 0) return true;
+  return terms.every((term) => normHay.includes(term));
+}

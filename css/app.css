@@ -139,20 +139,20 @@ body {
 }
 
 .katex {
-  font-size: 1.22em !important; /* 公式再放大 22%，根号分式上下标一目了然 */
+  font-size: 1.12em !important;
 }
 
 .katex-display {
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 0.6rem 0.25rem;
-  margin: 0.75rem 0 !important;
+  padding: 0.5rem 0.2rem;
+  margin: 0.65rem 0 !important;
   max-width: 100%;
   -webkit-overflow-scrolling: touch;
 }
 
 .katex-display > .katex {
-  font-size: 1.32em !important;
+  font-size: 1.15em !important;
 }
 
 .fc-latex-box,
@@ -936,10 +936,41 @@ body {
 
 html[data-active-device="ipad"] .practice-workspace {
   grid-template-columns: minmax(0, 1.05fr) minmax(400px, 0.95fr);
+  height: calc(100dvh - 68px);
+  overflow: hidden;
+  align-items: stretch;
+}
+
+html[data-active-device="ipad"] .question-main-column {
+  height: 100%;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-right: 0.35rem;
+  padding-bottom: 2.5rem;
+}
+
+html[data-active-device="ipad"] .ipad-scratchpad-panel {
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+html[data-active-device="ipad"] .scratchpad-card {
+  position: static;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+html[data-active-device="ipad"] .scratchpad-scroll-wrap {
+  flex: 1;
+  height: auto;
+  min-height: 0;
 }
 
 html[data-active-device="ipad"] .question-sheet-sidebar {
-  grid-column: 1 / -1;
+  display: none;
 }
 
 html[data-active-device="pc"] .ipad-scratchpad-panel,
@@ -1027,7 +1058,9 @@ html[data-active-device="mobile"] .overlay-ink-canvas {
   width: 100%;
   height: 100%;
   z-index: 10;
-  touch-action: pan-y pinch-zoom;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 .overlay-ink-canvas.disabled {
   pointer-events: none;
@@ -1366,7 +1399,10 @@ html[data-active-device="mobile"] .overlay-ink-canvas {
 .scratchpad-canvas {
   display: block;
   width: 100%;
-  touch-action: pan-y;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
   cursor: crosshair;
 }
 
@@ -1676,12 +1712,25 @@ html[data-active-device="mobile"] .overlay-ink-canvas {
   border-top: 1px solid var(--border-hairline);
 }
 
-/* 公式卡片改为大尺寸宽敞布局（每行最多 1~2 张大卡，不挤成麻将块！） */
+/* 公式卡片自适应智能跨列布局：auto-fit 杜绝单卡右侧大面积留白，长卡自动 card-wide 独占一整行 */
 .formulas-grid,
 .kp-list-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(560px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(520px, 1fr));
+  grid-auto-flow: dense;
   gap: 1.1rem;
+}
+
+.formula-card.card-wide {
+  grid-column: 1 / -1;
+}
+
+.drill-source-q-action {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px dashed var(--border-strong);
+  display: flex;
+  justify-content: flex-end;
 }
 
 .formula-card,
@@ -1693,6 +1742,7 @@ html[data-active-device="mobile"] .overlay-ink-canvas {
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
+  min-width: 0;
 }
 
 .formula-card.cat-concept { border-left: 5px solid var(--pen-purple-fg); }
@@ -1719,13 +1769,13 @@ html[data-active-device="mobile"] .overlay-ink-canvas {
   flex-shrink: 0;
 }
 
-/* 核心公式框超大字展示 */
+/* 核心公式框取消双重字号叠加，清晰易读且不虚胖爆框 */
 .fc-latex-box {
-  padding: 1rem 1.2rem;
+  padding: 0.9rem 1.1rem;
   border-radius: 12px;
   background: var(--bg-elevated);
   border: 1.5px solid var(--border-hairline);
-  font-size: 1.18rem;
+  font-size: 1rem;
 }
 
 .fc-plot-box {

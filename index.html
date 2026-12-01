@@ -647,12 +647,12 @@
       <div class="card formulas-header-card">
         <div class="formulas-top-row">
           <div>
-            <h2>📚 全量公式与核心易混概念总库（176 条核心记忆资产）</h2>
+            <h2>📚 全量公式与核心易混概念总库（181 条核心记忆资产）</h2>
             <p class="card-desc">融合 📖 课本印刷 + ⚫ 黑笔补充 + 🟣 紫笔遗忘 + 💡 解析册「小课堂」+ 📈 10 张带刻度标尺高清规范函数图像</p>
           </div>
           <div class="formulas-quick-btns">
             <button id="open-flashcard-modal-btn" class="btn btn-secondary">🟣 沉浸翻卡速背模式</button>
-            <button id="jump-to-drills-btn" class="btn btn-primary">⚡ 进入实战辨析工坊 (456题) →</button>
+            <button id="jump-to-drills-btn" class="btn btn-primary">⚡ 进入实战辨析工坊 (730题) →</button>
           </div>
         </div>
 
@@ -681,10 +681,10 @@
         <!-- 学科与细分类别筛选条 -->
         <div class="formulas-filter-pills-row">
           <div class="pill-group" id="formula-subject-pills">
-            <button class="pill active" data-fsub="ALL">全部学科 (176)</button>
-            <button class="pill" data-fsub="微积分">微积分 (85)</button>
-            <button class="pill" data-fsub="线性代数">线性代数 (47)</button>
-            <button class="pill" data-fsub="概率论">概率论 (44)</button>
+            <button class="pill active" data-fsub="ALL">全部学科 (181)</button>
+            <button class="pill" data-fsub="微积分">微积分</button>
+            <button class="pill" data-fsub="线性代数">线性代数</button>
+            <button class="pill" data-fsub="概率论">概率论</button>
           </div>
 
           <div class="pill-group" id="formula-cat-pills">
@@ -710,34 +710,34 @@
       <div class="card drills-header-card">
         <div class="drills-top-row">
           <div>
-            <h2>⚡ 公式与概念实战辨析工坊（双轨原子化 456 题 · 告别干背！）</h2>
-            <p class="card-desc">内置 456 道双轨原子级核验微练习（341 题碎片秒刷 + 115 题公式代入小计算）+ AI 实时针对薄弱点出题，答题表现实时反哺综合权重</p>
+            <h2>⚡ 公式与概念实战辨析工坊（三轨 730 题 · 极速破题）</h2>
+            <p class="card-desc">内置 730 道三轨核验微练习（365 碎片秒刷 + 233 破题第一思路 + 132 公式代入小计算）+ AI 实时出题</p>
           </div>
           <div class="drill-streak-box">
             <div class="streak-pill">
-              <span>🔥 当前连击 Streak:</span>
+              <span>🔥 连击:</span>
               <strong id="drill-streak-num">0</strong>
             </div>
             <div class="streak-pill">
-              <span>✅ 本轮正确率:</span>
+              <span>✅ 正确率:</span>
               <strong id="drill-session-acc">--%</strong>
             </div>
           </div>
         </div>
 
-        <!-- 醒目双轨模式切换栏 (默认选中第一项 pure_memory) -->
-        <div class="drill-tier-switcher" id="drill-tier-tabs" role="tablist" aria-label="双轨实战模式切换">
+        <!-- 醒目三轨模式切换栏 (⚡ 碎片秒刷 / 💡 破题第一思路 / 🧮 公式代入小计算) -->
+        <div class="drill-tier-switcher" id="drill-tier-tabs" role="tablist" aria-label="三轨实战模式切换">
           <button type="button" class="tier-tab active" data-dtier="pure_memory">
-            <span class="tier-tab-title">⚡ 碎片秒刷（纯公式/口诀/概念）</span>
-            <small id="tier-count-pure">341 题 · 0具体数字运算 · 5秒秒判</small>
+            <span class="tier-tab-title">⚡ 碎片秒刷</span>
+            <small id="tier-count-pure">365 题 · 纯公式/口诀/概念</small>
+          </button>
+          <button type="button" class="tier-tab" data-dtier="first_step">
+            <span class="tier-tab-title">💡 破题第一思路</span>
+            <small id="tier-count-first">233 题 · 错题/紫笔 5秒定武器</small>
           </button>
           <button type="button" class="tier-tab" data-dtier="quick_apply">
-            <span class="tier-tab-title">🧮 公式代入小计算（带具体数）</span>
-            <small id="tier-count-apply">115 题 · 轻量代入求值 · 练手感</small>
-          </button>
-          <button type="button" class="tier-tab" data-dtier="ALL">
-            <span class="tier-tab-title">🔀 混合全练</span>
-            <small id="tier-count-all">全部 456 题综合随机</small>
+            <span class="tier-tab-title">🧮 公式代入小计算</span>
+            <small id="tier-count-apply">132 题 · 带具体数轻量应用</small>
           </button>
         </div>
 
@@ -806,6 +806,11 @@
             <div id="drill-trap-highlight" class="drill-trap-highlight math-prose"></div>
             <div id="drill-counterexample" class="drill-counterexample math-prose"></div>
             <div id="drill-explanation" class="drill-explanation math-prose"></div>
+            <div id="drill-source-q-action" class="drill-source-q-action hidden">
+              <button type="button" id="drill-open-source-q-btn" class="btn btn-primary">
+                🔍 查看原题完整解析与四色手写图
+              </button>
+            </div>
           </div>
 
           <div class="drill-footer-bar">
@@ -1030,6 +1035,24 @@
         <button id="fc-forgot-btn" class="btn btn-danger">⚠️ 记混/忘了 (提权+回炉)</button>
         <button id="fc-flip-btn" class="btn btn-secondary">🔄 翻转卡片 (Space)</button>
         <button id="fc-know-btn" class="btn btn-success">✅ 秒答熟记 (降权+下一张)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5.4.5 🔍 破题第一思路 -> 原题完整解析与四色手写图穿透弹窗（关闭即无损返回微练习） -->
+  <div id="modal-source-question" class="modal-backdrop hidden" aria-hidden="true">
+    <div class="modal-dialog modal-xl">
+      <div class="modal-header">
+        <div>
+          <h3 id="sq-modal-title">🔍 原题完整解析与四色手写图</h3>
+          <p class="text-muted" id="sq-modal-subtitle">关闭本弹窗即可无损返回当前微练习进度</p>
+        </div>
+        <button class="modal-close-btn" data-close-modal="modal-source-question">✕</button>
+      </div>
+      <div class="modal-body" id="sq-modal-body"></div>
+      <div class="modal-footer">
+        <button type="button" id="sq-jump-practice-btn" class="btn btn-secondary">🎯 去刷题台重做本题</button>
+        <button type="button" class="btn btn-primary" data-close-modal="modal-source-question">返回继续微练习</button>
       </div>
     </div>
   </div>

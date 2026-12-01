@@ -1,10 +1,12 @@
 /**
- * 396 经综数学复习台 · 第四节：iPad Apple Pencil 原生级防误触手写草稿与题面勾画系统
+ * 396 经综数学复习台 · 第四节：iPad Apple Pencil 原生级防误触手写草稿与题面勾画系统 (P0 深度优化版)
  * 核心保证：
- * - 严格监听 Pointer Events (`pointerdown` / `pointermove` / `pointerup`)
- * - 默认仅当 `e.pointerType === 'pen'`（Apple Pencil）时触发绘制
- * - 当 `e.pointerType === 'touch'`（手指/掌托）时直接忽略绘制并放行浏览器默认滚动/点击/缩放行为
- * - 采用二次贝塞尔曲线平滑插值 + `e.pressure` 动态笔锋压感
+ * 1. Safari `stylus` 精准拦截：在 touchstart/touchmove ({ passive: false }) 中遍历 e.touches，
+ *    只要存在 t.touchType === 'stylus' 立即 e.preventDefault() 锁死滚屏/选字/放大镜；
+ *    纯手指 direct 触摸不拦截，正常放行滚动与点击。
+ * 2. 严格区分 Apple Pencil 与手指：仅当 e.pointerType === 'pen'（或开启鼠标测试模式）时绘制。
+ * 3. 防地址栏伸缩断触：仅当容器宽度真正变化且当前 !this.activeDrawing 时才重设画布尺寸。
+ * 4. 120Hz 增量绘制：pointermove 期间仅增量绘制最新一段二次贝塞尔曲线，零卡顿、零丢点。
  */
 
 export class ApplePencilCanvasController {
@@ -21,7 +23,6 @@ export class ApplePencilCanvasController {
 
     this.scratchHeight = 760;
 
-    // 独立保存两个画布的矢量笔画栈，支持丝滑撤销/重做与按笔画擦除
     this.strokes = {
       scratch: [],
       overlay: []
@@ -29,6 +30,13 @@ export class ApplePencilCanvasController {
     this.redoStack = {
       scratch: [],
       overlay: []
+    };
+
+    this.lastDims = {
+      scratchW: 0,
+      scratchH: 0,
+      overlayW: 0,
+      overlayH: 0
     };
 
     this.activeDrawing = null;
@@ -42,16 +50,27 @@ export class ApplePencilCanvasController {
     if (this.overlayCanvas) {
       this._setupSingleCanvas(this.overlayCanvas, "overlay");
     }
-    this.resizeAll();
-    window.addEventListener("resize", () => this.resizeAll());
+    this.resizeAll(true);
+    window.addEventListener("resize", () => {
+      // 防止 iPad Safari 地址栏伸缩或正在书写时打断笔画
+      if (this.activeDrawing) return;
+      this.resizeAll(false);
+    });
   }
 
   _shouldAcceptPointer(e) {
-    // 严格防误触：Apple Pencil 恒为 'pen'
     if (e.pointerType === "pen") return true;
-    // 若开启了电脑端鼠标测试开关，则允许 'mouse'
     if (this.allowMouseTest && e.pointerType === "mouse" && e.buttons === 1) return true;
-    // 'touch'（手指与手掌掌托）一律忽略绘制，放行滚动与点击！
+    return false;
+  }
+
+  _hasStylusTouch(e) {
+    if (!e.touches) return false;
+    for (let i = 0; i < e.touches.length; i++) {
+      if (e.touches[i].touchType === "stylus") {
+        return true;
+      }
+    }
     return false;
   }
 
@@ -66,6 +85,17 @@ export class ApplePencilCanvasController {
       };
     };
 
+    // 1. iPadOS Safari 专属防误翻页/断触拦截：仅锁死 stylus 笔触，纯 direct 手指完全放行
+    const stylusTouchGuard = (e) => {
+      if (key === "overlay" && !this.overlayEnabled) return;
+      if (this._hasStylusTouch(e)) {
+        e.preventDefault();
+      }
+    };
+    canvas.addEventListener("touchstart", stylusTouchGuard, { passive: false });
+    canvas.addEventListener("touchmove", stylusTouchGuard, { passive: false });
+
+    // 2. Pointer Events 120Hz 高频增量绘制
     canvas.addEventListener("pointerdown", (e) => {
       if (!this._shouldAcceptPointer(e)) return;
       if (key === "overlay" && !this.overlayEnabled) return;
@@ -91,7 +121,7 @@ export class ApplePencilCanvasController {
       this.strokes[key].push(newStroke);
       this.redoStack[key] = [];
       this.activeDrawing = { key, pointerId: e.pointerId, mode: "draw", stroke: newStroke };
-      this._redrawCanvas(key);
+      this._drawSingleDot(key, newStroke, pt);
     });
 
     canvas.addEventListener("pointermove", (e) => {
@@ -101,7 +131,6 @@ export class ApplePencilCanvasController {
       if (!this._shouldAcceptPointer(e)) return;
 
       e.preventDefault();
-      // 支持高刷新率 getCoalescedEvents (Apple Pencil 120Hz/240Hz 采样)
       const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [e];
       const list = events.length > 0 ? events : [e];
 
@@ -118,11 +147,12 @@ export class ApplePencilCanvasController {
         const pt = getPos(ev);
         const last = stroke.points[stroke.points.length - 1];
         const dist = Math.hypot(pt.x - last.x, pt.y - last.y);
-        if (dist >= 1.2) {
+        if (dist >= 1.1) {
           stroke.points.push(pt);
+          // 增量绘制最新一段二次贝塞尔曲线（不再每帧全量清屏重绘）
+          this._drawIncrementalSegment(key, stroke);
         }
       }
-      this._redrawCanvas(key);
     });
 
     const endHandler = (e) => {
@@ -131,12 +161,57 @@ export class ApplePencilCanvasController {
           canvas.releasePointerCapture(e.pointerId);
         } catch {}
         this.activeDrawing = null;
-        this._redrawCanvas(key);
       }
     };
 
     canvas.addEventListener("pointerup", endHandler);
     canvas.addEventListener("pointercancel", endHandler);
+  }
+
+  _drawSingleDot(key, stroke, pt) {
+    const canvas = key === "scratch" ? this.scratchCanvas : this.overlayCanvas;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    const dpr = window.devicePixelRatio || 1;
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = stroke.color;
+    const r = (stroke.width * (0.65 + pt.p * 0.7)) / 2;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, Math.max(1, r), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  _drawIncrementalSegment(key, stroke) {
+    const canvas = key === "scratch" ? this.scratchCanvas : this.overlayCanvas;
+    if (!canvas) return;
+    const pts = stroke.points;
+    const n = pts.length;
+    if (n < 2) return;
+
+    const ctx = canvas.getContext("2d");
+    const dpr = window.devicePixelRatio || 1;
+    const i = n - 1;
+    const p0 = pts[i - 1];
+    const p1 = pts[i];
+    const midX = (p0.x + p1.x) / 2;
+    const midY = (p0.y + p1.y) / 2;
+    const prevMidX = i === 1 ? p0.x : (pts[i - 2].x + p0.x) / 2;
+    const prevMidY = i === 1 ? p0.y : (pts[i - 2].y + p0.y) / 2;
+    const avgPressure = (p0.p + p1.p) / 2;
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.strokeStyle = stroke.color;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = Math.max(1.1, stroke.width * (0.65 + avgPressure * 0.75));
+    ctx.beginPath();
+    ctx.moveTo(prevMidX, prevMidY);
+    ctx.quadraticCurveTo(p0.x, p0.y, midX, midY);
+    ctx.stroke();
+    ctx.restore();
   }
 
   _eraseAtPoint(key, x, y) {
@@ -177,7 +252,6 @@ export class ApplePencilCanvasController {
         continue;
       }
 
-      // 二次贝塞尔曲线平滑插值 + 压感动态线宽
       for (let i = 1; i < pts.length; i++) {
         const p0 = pts[i - 1];
         const p1 = pts[i];
@@ -197,16 +271,24 @@ export class ApplePencilCanvasController {
     ctx.restore();
   }
 
-  resizeAll() {
+  resizeAll(force = false) {
+    if (this.activeDrawing) return;
     const dpr = window.devicePixelRatio || 1;
+
     if (this.scratchCanvas && this.scrollWrap) {
       const w = Math.max(300, this.scrollWrap.clientWidth || 460);
       const h = this.scratchHeight;
-      this.scratchCanvas.style.width = `${w}px`;
-      this.scratchCanvas.style.height = `${h}px`;
-      this.scratchCanvas.width = Math.floor(w * dpr);
-      this.scratchCanvas.height = Math.floor(h * dpr);
-      this._redrawCanvas("scratch");
+      const widthChanged = Math.abs(w - this.lastDims.scratchW) >= 2;
+      const heightChanged = Math.abs(h - this.lastDims.scratchH) >= 2;
+      if (force || widthChanged || heightChanged) {
+        this.lastDims.scratchW = w;
+        this.lastDims.scratchH = h;
+        this.scratchCanvas.style.width = `${w}px`;
+        this.scratchCanvas.style.height = `${h}px`;
+        this.scratchCanvas.width = Math.floor(w * dpr);
+        this.scratchCanvas.height = Math.floor(h * dpr);
+        this._redrawCanvas("scratch");
+      }
     }
 
     if (this.overlayCanvas) {
@@ -214,16 +296,22 @@ export class ApplePencilCanvasController {
       if (parent) {
         const w = Math.max(240, parent.clientWidth || 500);
         const h = Math.max(100, parent.clientHeight || 220);
-        this.overlayCanvas.width = Math.floor(w * dpr);
-        this.overlayCanvas.height = Math.floor(h * dpr);
-        this._redrawCanvas("overlay");
+        const widthChanged = Math.abs(w - this.lastDims.overlayW) >= 2;
+        const heightChanged = Math.abs(h - this.lastDims.overlayH) >= 8;
+        if (force || widthChanged || heightChanged) {
+          this.lastDims.overlayW = w;
+          this.lastDims.overlayH = h;
+          this.overlayCanvas.width = Math.floor(w * dpr);
+          this.overlayCanvas.height = Math.floor(h * dpr);
+          this._redrawCanvas("overlay");
+        }
       }
     }
   }
 
   expandScratchpadHeight(delta = 420) {
     this.scratchHeight += delta;
-    this.resizeAll();
+    this.resizeAll(true);
   }
 
   setColor(color) {
@@ -251,7 +339,6 @@ export class ApplePencilCanvasController {
   }
 
   undo() {
-    // 优先撤销最近有笔迹的画布
     const target = this.strokes.scratch.length >= this.strokes.overlay.length ? "scratch" : "overlay";
     if (this.strokes[target].length > 0) {
       this.redoStack[target].push(this.strokes[target].pop());
@@ -267,25 +354,19 @@ export class ApplePencilCanvasController {
     }
   }
 
-  /**
-   * 方案 B：切下一题或点清屏时自动清空草稿与题面勾画
-   */
   clearAll() {
     this.strokes.scratch = [];
     this.strokes.overlay = [];
     this.redoStack.scratch = [];
     this.redoStack.overlay = [];
     this.scratchHeight = 760;
-    this.resizeAll();
+    this.resizeAll(true);
   }
 
   hasAnyInk() {
     return this.strokes.scratch.length > 0 || this.strokes.overlay.length > 0;
   }
 
-  /**
-   * 将当前手写草稿（含题面勾画）导出为轻量化 WebP DataURL (quality=0.8)
-   */
   exportAsWebpDataUrl(questionMetaText = "") {
     const outCanvas = document.createElement("canvas");
     const w = 960;
@@ -294,11 +375,9 @@ export class ApplePencilCanvasController {
     outCanvas.height = h;
     const ctx = outCanvas.getContext("2d");
 
-    // 温润学术纸感底色
     ctx.fillStyle = "#FCFBF9";
     ctx.fillRect(0, 0, w, h);
 
-    // 顶部题号水印条
     ctx.fillStyle = "#2B4C7E";
     ctx.font = "bold 18px Inter, sans-serif";
     ctx.fillText(`396 经综数学手写演算草稿 · ${questionMetaText} · ${new Date().toLocaleString("zh-CN")}`, 24, 34);
@@ -309,7 +388,6 @@ export class ApplePencilCanvasController {
     ctx.lineTo(w - 24, 48);
     ctx.stroke();
 
-    // 绘制草稿画布内容
     if (this.scratchCanvas && this.strokes.scratch.length > 0) {
       ctx.drawImage(this.scratchCanvas, 0, 56, w, h - 60);
     } else if (this.overlayCanvas && this.strokes.overlay.length > 0) {
