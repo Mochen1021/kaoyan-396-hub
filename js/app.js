@@ -10,6 +10,8 @@ import {
   renderMathAndMarkdown,
   renderFormulaLatex,
   normalizeSearchText,
+  tokenizeNormalizedQuery,
+  matchesPreNormalized,
   matchesNormalizedQuery,
   idbClearAll,
   showToast,
@@ -64,7 +66,21 @@ const STATE = {
   questionMap: new Map(),
   allKps: [],
   formulas: [],
+  formulaMap: new Map(),
   drills: [],
+  drillCountMap: new Map(),
+  weaknessTopics: [],
+  weaknessTotalCount: 0,
+
+  // 冷启动与按需 Tab 渲染状态
+  renderedTabs: {
+    dashboard: false,
+    practice: false,
+    formulas: false,
+    drills: false,
+    knowledge: false
+  },
+  practiceDropdownsReady: false,
 
   // 三端同步动态进度
   progress: loadLocalProgress(),
@@ -88,11 +104,14 @@ const STATE = {
   mockAnswers: {}, // { q_id: { choice, timeSec, isCorrect } }
   mockSubmitted: false,
 
-  // 全量公式库状态
+  // 全量公式库状态（分页懒渲染）
   formulaView: "rank_weight", // 'rank_weight' | 'rank_freq' | 'rank_forget' | 'chapter_tree'
   formulaSubFilter: "ALL",
   formulaCatFilter: "ALL",
   formulaSearchQuery: "",
+  formulaFilteredList: [],
+  formulaRenderedCount: 0,
+  formulaObserver: null,
 
   // 沉浸式翻卡状态
   flashcardQueue: [],
@@ -100,7 +119,8 @@ const STATE = {
   flashcardFlipped: false,
 
   // 实战辨析工坊状态
-  drillTierFilter: "pure_memory", // 'pure_memory' | 'quick_apply' | 'ALL'
+  drillTierFilter: "pure_memory", // 'pure_memory' | 'first_step' | 'quick_apply' | 'weakness' | 'ALL'
+  drillWeaknessTopic: "ALL",      // 动态真题弱点专题筛选
   drillFocusedFormulaId: "",      // 当点击某张公式卡「⚡ 逐条拆开考我」时锁定该 formula_id
   drillTypeFilter: "ALL",
   drillSubFilter: "ALL",
@@ -115,10 +135,13 @@ const STATE = {
   matchRightSelected: null,
   matchSolvedPairs: new Set(),
 
-  // 讲义知识点与题型融合状态
+  // 讲义知识点与题型融合状态（分页懒渲染）
   kpSubFilter: "ALL",
   kpSrcFilter: "ALL",
   kpSearchQuery: "",
+  kpFilteredList: [],
+  kpRenderedCount: 0,
+  kpObserver: null,
 
   // AI 题边对话历史
   aiChatHistory: [],
@@ -183,7 +206,7 @@ function initThemeAndDeviceMode() {
     }
     if (STATE.activeView === "formulas") {
       clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => adjustFormulaCardsLayout(), 120);
+      resizeTimer = setTimeout(() => adjustFormulaCardsLayout(true), 250);
     }
   });
 }
@@ -306,20 +329,64 @@ async function bootstrapStudyData() {
   STATE.formulas = result.formulas;
   STATE.drills = result.drills;
 
-  // 聚合全库题目与知识点
+  // 聚合全库题目、知识点、公式哈希、微练习计数哈希与归一化搜索索引（一次性 O(N) 预建）
   STATE.allQuestions = [];
   STATE.questionMap.clear();
   STATE.allKps = [];
+  STATE.formulaMap.clear();
+  STATE.drillCountMap.clear();
 
   for (const pkg of STATE.books) {
     for (const q of pkg.questions || []) {
+      q._normHay = normalizeSearchText(
+        `${q.question_code} ${q.subject} ${q.chapter_name} ${q.stem_md} ${(q.topic_tags || []).join(" ")} ${(q.error_tags || []).join(" ")}`
+      );
       STATE.allQuestions.push(q);
       STATE.questionMap.set(q.q_id, q);
     }
     for (const kp of pkg.knowledge_points || []) {
+      kp._normHay = normalizeSearchText(
+        `${kp.title} ${kp.subject} ${kp.chapter_name} ${kp.content_md} ${kp.blue_notes} ${kp.purple_notes} ${kp.red_notes}`
+      );
       STATE.allKps.push(kp);
     }
   }
+
+  for (const f of STATE.formulas) {
+    f._normHay = normalizeSearchText(
+      `${f.name} ${f.subject} ${f.chapter_name} ${f.section_name} ${f.latex} ${f.symbol_glossary_md} ${f.conditions_md} ${f.common_traps_md} ${f.counterexamples_md}`
+    );
+    STATE.formulaMap.set(f.formula_id, f);
+  }
+
+  const weaknessMap = new Map();
+  let weaknessTotal = 0;
+  for (const d of STATE.drills) {
+    if (d.formula_id) {
+      STATE.drillCountMap.set(d.formula_id, (STATE.drillCountMap.get(d.formula_id) || 0) + 1);
+    }
+    const wt = String(d.weakness_topic || "").trim();
+    if (wt) {
+      weaknessTotal += 1;
+      weaknessMap.set(wt, (weaknessMap.get(wt) || 0) + 1);
+    }
+  }
+  STATE.weaknessTotalCount = weaknessTotal;
+  STATE.weaknessTopics = Array.from(weaknessMap.entries())
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "zh-CN"))
+    .map(([topic, count]) => ({ topic, count }));
+
+  updateStaticAssetCountersUI();
+
+  // 重置各 Tab 懒渲染标记
+  STATE.renderedTabs = {
+    dashboard: false,
+    practice: false,
+    formulas: false,
+    drills: false,
+    knowledge: false
+  };
+  STATE.practiceDropdownsReady = false;
 
   // 若配置了 GitHub 私有库，启动时自动拉取并无损合并一次云端 progress.json
   const ghCfg = getGhConfig();
@@ -327,23 +394,70 @@ async function bootstrapStudyData() {
     syncProgressWithGithub(STATE.progress, updateSyncIndicator).then((syncRes) => {
       if (syncRes.ok) {
         STATE.progress = syncRes.progress;
-        renderDashboardView();
+        if (STATE.activeView === "dashboard") {
+          renderDashboardView();
+        }
       }
     });
   }
 
-  // 初始化各模块视图
-  populatePracticeFilterDropdowns();
-  renderDashboardView();
-  buildPracticeQueue("high_weight");
-  renderFormulasLibrary();
-  buildDrillsQueue();
-  renderKnowledgeFusionList();
+  // 冷启动优化：仅渲染当前激活的 Tab，切到其他 Tab 时再按需首次渲染！
+  const curTab = STATE.activeView || "dashboard";
+  if (curTab === "dashboard") {
+    renderDashboardView();
+    STATE.renderedTabs.dashboard = true;
+  } else if (curTab === "practice") {
+    populatePracticeFilterDropdowns();
+    STATE.practiceDropdownsReady = true;
+    buildPracticeQueue("high_weight");
+    STATE.renderedTabs.practice = true;
+  } else if (curTab === "formulas") {
+    renderFormulasLibrary();
+    STATE.renderedTabs.formulas = true;
+  } else if (curTab === "drills") {
+    buildDrillsQueue();
+    STATE.renderedTabs.drills = true;
+  } else if (curTab === "knowledge") {
+    renderKnowledgeFusionList();
+    STATE.renderedTabs.knowledge = true;
+  }
+}
+
+function updateStaticAssetCountersUI() {
+  const fTotal = STATE.formulas.length;
+  const fFormula = STATE.formulas.filter((f) => f.item_category === "formula").length;
+  const fConcept = STATE.formulas.filter((f) => f.item_category === "concept").length;
+  const fSymbol = STATE.formulas.filter((f) => f.item_category === "symbol").length;
+  const dTotal = STATE.drills.length;
+
+  const fTitle = document.getElementById("formulas-section-title");
+  if (fTitle) fTitle.textContent = `📚 全量公式与核心易混概念总库（${fTotal} 条核心记忆资产）`;
+  const jumpDrills = document.getElementById("jump-to-drills-btn");
+  if (jumpDrills) jumpDrills.textContent = `⚡ 进入实战辨析工坊 (${dTotal}题) →`;
+  const subAll = document.getElementById("pill-fsub-all");
+  if (subAll) subAll.textContent = `全部学科 (${fTotal})`;
+  const catF = document.getElementById("pill-fcat-formula");
+  if (catF) catF.textContent = `📐 只看公式 (${fFormula})`;
+  const catC = document.getElementById("pill-fcat-concept");
+  if (catC) catC.textContent = `🧠 只看易混概念与反例 (${fConcept})`;
+  const catS = document.getElementById("pill-fcat-symbol");
+  if (catS) catS.textContent = `🔣 特殊符号定义 (${fSymbol})`;
+
+  const dTitle = document.getElementById("drills-section-title");
+  if (dTitle) dTitle.textContent = `⚡ 公式与概念实战辨析工坊（${dTotal} 题 · 极速破题）`;
+  const weakPool = document.getElementById("stat-weakness-pool");
+  if (weakPool) weakPool.textContent = STATE.weaknessTotalCount;
+  const weakGroups = document.getElementById("stat-weakness-groups");
+  if (weakGroups) weakGroups.textContent = STATE.weaknessTopics.length;
+  const weakTabTitle = document.getElementById("tier-title-weakness");
+  if (weakTabTitle) weakTabTitle.textContent = `🎯 我的真题弱点特训 (${STATE.weaknessTotalCount})`;
+  const weakTabSub = document.getElementById("tier-count-weakness");
+  if (weakTabSub) weakTabSub.textContent = `${STATE.weaknessTopics.length} 大真题自查弱点专题`;
 }
 
 // ==================== 5. 顶栏与底部导航 ====================
 function initNavigationAndTopbar() {
-  const switchView = (navKey) => {
+  const switchView = (navKey, opts = {}) => {
     STATE.activeView = navKey;
     document.querySelectorAll(".view-section").forEach((sec) => {
       sec.classList.toggle("active", sec.id === `view-${navKey}`);
@@ -354,10 +468,34 @@ function initNavigationAndTopbar() {
 
     if (navKey === "dashboard") {
       renderDashboardView();
+      STATE.renderedTabs.dashboard = true;
     } else if (navKey === "practice") {
+      if (!STATE.practiceDropdownsReady && STATE.allQuestions.length > 0) {
+        populatePracticeFilterDropdowns();
+        STATE.practiceDropdownsReady = true;
+      }
+      if (!opts.skipAutoInit && !STATE.renderedTabs.practice && STATE.allQuestions.length > 0) {
+        buildPracticeQueue(STATE.practiceMode || "high_weight");
+        STATE.renderedTabs.practice = true;
+      }
       setTimeout(() => STATE.pencilCtrl?.resizeAll(), 50);
     } else if (navKey === "formulas") {
-      setTimeout(() => adjustFormulaCardsLayout(), 40);
+      if (!opts.skipAutoInit && !STATE.renderedTabs.formulas && STATE.formulas.length > 0) {
+        renderFormulasLibrary();
+        STATE.renderedTabs.formulas = true;
+      } else if (STATE.renderedTabs.formulas) {
+        setTimeout(() => adjustFormulaCardsLayout(false), 40);
+      }
+    } else if (navKey === "drills") {
+      if (!opts.skipAutoInit && !STATE.renderedTabs.drills && STATE.drills.length > 0) {
+        buildDrillsQueue();
+        STATE.renderedTabs.drills = true;
+      }
+    } else if (navKey === "knowledge") {
+      if (!opts.skipAutoInit && !STATE.renderedTabs.knowledge && STATE.allKps.length > 0) {
+        renderKnowledgeFusionList();
+        STATE.renderedTabs.knowledge = true;
+      }
     }
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -520,7 +658,7 @@ function renderHeatmapGrid(subjectFilter = "ALL") {
     cell.addEventListener("click", () => {
       const sub = cell.getAttribute("data-hm-subject");
       const ch = cell.getAttribute("data-hm-chapter");
-      window.switchAppView("practice");
+      window.switchAppView("practice", { skipAutoInit: true });
       setPracticeModeUI("filter_all");
       document.getElementById("pf-book").value = "ALL";
       document.getElementById("pf-subject").value = sub;
@@ -529,6 +667,7 @@ function renderHeatmapGrid(subjectFilter = "ALL") {
       document.getElementById("pf-status").value = "ALL";
       document.getElementById("pf-order").value = "weight_desc";
       buildPracticeQueue("filter_all");
+      STATE.renderedTabs.practice = true;
       showToast(`🎯 已切入「${sub} · ${ch}」专项攻坚队列`);
     });
   });
@@ -577,7 +716,7 @@ function renderBooksOverview() {
     el.addEventListener("click", () => {
       const slug = el.getAttribute("data-book-slug");
       if (slug === "zyx_27_zero" && STATE.allQuestions.filter((q) => q.book_slug === slug).length <= 2) {
-        window.switchAppView("knowledge");
+        window.switchAppView("knowledge", { skipAutoInit: true });
         document.querySelectorAll("#kp-source-pills .pill").forEach((p) => {
           p.classList.toggle("active", p.getAttribute("data-kpsrc") === "zyx_27_zero");
         });
@@ -585,13 +724,14 @@ function renderBooksOverview() {
         renderKnowledgeFusionList();
         return;
       }
-      window.switchAppView("practice");
+      window.switchAppView("practice", { skipAutoInit: true });
       setPracticeModeUI("filter_all");
       document.getElementById("pf-book").value = slug;
       document.getElementById("pf-subject").value = "ALL";
       populateChapterDropdown("ALL");
       document.getElementById("pf-status").value = "ALL";
       buildPracticeQueue("filter_all");
+      STATE.renderedTabs.practice = true;
     });
   });
 }
@@ -612,9 +752,10 @@ function initPracticeEvents() {
   });
 
   document.getElementById("start-daily-err-btn")?.addEventListener("click", () => {
-    window.switchAppView("practice");
+    window.switchAppView("practice", { skipAutoInit: true });
     setPracticeModeUI("high_weight");
     buildPracticeQueue("high_weight", 15);
+    STATE.renderedTabs.practice = true;
     showToast("🔥 已为您生成今日必刷 Top 15 高权错题队列！");
   });
 
@@ -624,6 +765,18 @@ function initPracticeEvents() {
 
   document.getElementById("start-daily-drill-btn")?.addEventListener("click", () => {
     window.switchAppView("drills");
+  });
+
+  document.getElementById("start-daily-weakness-btn")?.addEventListener("click", () => {
+    STATE.drillFocusedFormulaId = "";
+    STATE.drillTierFilter = "weakness";
+    STATE.drillWeaknessTopic = "ALL";
+    document.querySelectorAll("#drill-tier-tabs .tier-tab").forEach((t) => {
+      t.classList.toggle("active", t.getAttribute("data-dtier") === "weakness");
+    });
+    window.switchAppView("drills", { skipAutoInit: true });
+    buildDrillsQueue();
+    showToast(`🎯 已直达「我的真题弱点特训」专区（${STATE.weaknessTotalCount} 题 · ${STATE.weaknessTopics.length} 大专题）`);
   });
 
   document.querySelectorAll("#heatmap-subject-tabs .pill").forEach((btn) => {
@@ -637,7 +790,7 @@ function initPracticeEvents() {
   document.querySelectorAll(".kpi-card[data-quick-mode]").forEach((card) => {
     card.addEventListener("click", () => {
       const m = card.getAttribute("data-quick-mode");
-      window.switchAppView("practice");
+      window.switchAppView("practice", { skipAutoInit: true });
       if (m === "high_weight") {
         setPracticeModeUI("high_weight");
         buildPracticeQueue("high_weight");
@@ -653,6 +806,7 @@ function initPracticeEvents() {
         document.getElementById("pf-status").value = "ALL";
         buildPracticeQueue("filter_all");
       }
+      STATE.renderedTabs.practice = true;
     });
   });
 
@@ -1815,7 +1969,9 @@ function initPencilController() {
   });
 }
 
-// ==================== 9. 模块 3：📚 全量公式与易混概念库 + 沉浸翻卡 ====================
+// ==================== 9. 模块 3：📚 全量公式与易混概念库 + 沉浸翻卡（分页懒渲染 + 容器委托 + 零回流排布） ====================
+const FORMULA_PAGE_SIZE = 24;
+
 function initFormulasAndFlashcardsEvents() {
   document.getElementById("jump-to-drills-btn")?.addEventListener("click", () => {
     window.switchAppView("drills");
@@ -1825,13 +1981,31 @@ function initFormulasAndFlashcardsEvents() {
     openFlashcardModal(15);
   });
 
-  // 全局实时搜索（同时检索公式库、易混概念、930条知识点与关联原题）
+  // 全局实时搜索：200ms 防抖 + 中文输入法 compositionstart/compositionend 保护
   const searchInput = document.getElementById("formula-global-search");
-  searchInput?.addEventListener("input", (e) => {
-    STATE.formulaSearchQuery = e.target.value.trim();
-    renderFormulasLibrary();
-    renderGlobalCrossSearchResults(STATE.formulaSearchQuery);
-  });
+  if (searchInput) {
+    let formulaSearchTimer = null;
+    let formulaImeComposing = false;
+    const triggerFormulaSearch = () => {
+      clearTimeout(formulaSearchTimer);
+      formulaSearchTimer = setTimeout(() => {
+        STATE.formulaSearchQuery = searchInput.value.trim();
+        renderFormulasLibrary();
+        renderGlobalCrossSearchResults(STATE.formulaSearchQuery);
+      }, 200);
+    };
+    searchInput.addEventListener("compositionstart", () => {
+      formulaImeComposing = true;
+    });
+    searchInput.addEventListener("compositionend", () => {
+      formulaImeComposing = false;
+      triggerFormulaSearch();
+    });
+    searchInput.addEventListener("input", () => {
+      if (formulaImeComposing) return;
+      triggerFormulaSearch();
+    });
+  }
 
   // 视图切换（综合权重榜 / 800题考频榜 / 最常忘榜 / 章节树分类）
   document.querySelectorAll("#formula-view-tabs .seg-btn").forEach((btn) => {
@@ -1863,6 +2037,100 @@ function initFormulasAndFlashcardsEvents() {
     });
   });
 
+  // 容器级单次事件委托：处理「⚡ 拆开考我」「🎯 刷原题」与规范标尺函数图点击放大
+  const formulasContainer = document.getElementById("formulas-list-container");
+  if (formulasContainer) {
+    formulasContainer.addEventListener("click", (e) => {
+      const drillBtn = e.target.closest("button[data-drill-formula]");
+      if (drillBtn) {
+        const fid = drillBtn.getAttribute("data-drill-formula");
+        const fObj = STATE.formulaMap.get(fid);
+        const count = STATE.drillCountMap.get(fid) || 0;
+        if (count > 0) {
+          STATE.drillFocusedFormulaId = fid;
+          STATE.drillTierFilter = "ALL";
+          STATE.drillWeaknessTopic = "ALL";
+          document.querySelectorAll("#drill-tier-tabs .tier-tab").forEach((t) => {
+            t.classList.toggle("active", t.getAttribute("data-dtier") === "ALL");
+          });
+          window.switchAppView("drills", { skipAutoInit: true });
+          buildDrillsQueue();
+          showToast(`⚡ 已将《${fObj?.name || fid}》拆碎为 ${count} 道原子题逐条单考！`);
+        }
+        return;
+      }
+
+      const penBtn = e.target.closest("button[data-penetrate-formula]");
+      if (penBtn) {
+        const fid = penBtn.getAttribute("data-penetrate-formula");
+        const fObj = STATE.formulaMap.get(fid);
+        if (!fObj || !fObj.related_q_ids?.length) return;
+        const matchedQs = fObj.related_q_ids.map((id) => STATE.questionMap.get(id)).filter(Boolean);
+        if (matchedQs.length === 0) {
+          showToast("未找到匹配的题目记录");
+          return;
+        }
+        STATE.practiceQueue = matchedQs;
+        STATE.currentIndex = 0;
+        window.switchAppView("practice", { skipAutoInit: true });
+        renderCurrentPracticeQuestion();
+        renderQuestionSheetSidebar();
+        STATE.renderedTabs.practice = true;
+        showToast(`🎯 已穿透加载「${fObj.name}」关联的 ${matchedQs.length} 道 800题/讲义真题！`);
+        return;
+      }
+
+      const plotImg = e.target.closest("img[data-lazy-plot]");
+      if (plotImg && plotImg.src) {
+        openHighResImageModal(plotImg.getAttribute("data-lazy-plot"), plotImg.alt || "规范标尺函数图像");
+      }
+    });
+
+    // 容器级捕获委托：折叠区 <details> 首次展开时再懒渲染 KaTeX
+    formulasContainer.addEventListener(
+      "toggle",
+      (e) => {
+        const details = e.target;
+        if (!details || details.tagName !== "DETAILS" || !details.open) return;
+        const fid = details.getAttribute("data-lazy-details");
+        if (!fid) return;
+        const body = details.querySelector(".fc-more-body");
+        if (!body || body.getAttribute("data-details-rendered") === "1") return;
+        const f = STATE.formulaMap.get(fid);
+        if (!f) return;
+        body.innerHTML =
+          (f.conditions_md ? `<div><strong>📌 适用条件：</strong>${renderMathAndMarkdown(f.conditions_md)}</div>` : "") +
+          (f.symbol_glossary_md
+            ? `<div style="margin-top:0.4rem;"><strong>🔣 符号拆解：</strong>${renderMathAndMarkdown(f.symbol_glossary_md)}</div>`
+            : "");
+        body.setAttribute("data-details-rendered", "1");
+      },
+      true
+    );
+  }
+
+  // 分页「加载更多」按钮 + IntersectionObserver 滚动自动无缝追加
+  document.getElementById("formulas-load-more-btn")?.addEventListener("click", () => {
+    appendNextFormulasBatch();
+  });
+
+  const loadMoreWrap = document.getElementById("formulas-load-more-wrap");
+  if (loadMoreWrap && typeof IntersectionObserver !== "undefined") {
+    STATE.formulaObserver = new IntersectionObserver(
+      (entries) => {
+        if (
+          entries.some((ent) => ent.isIntersecting) &&
+          STATE.activeView === "formulas" &&
+          STATE.formulaRenderedCount < STATE.formulaFilteredList.length
+        ) {
+          appendNextFormulasBatch();
+        }
+      },
+      { rootMargin: "320px 0px" }
+    );
+    STATE.formulaObserver.observe(loadMoreWrap);
+  }
+
   // 沉浸式翻卡事件
   document.getElementById("flashcard-box")?.addEventListener("click", () => flipCurrentFlashcard());
   document.getElementById("fc-flip-btn")?.addEventListener("click", () => flipCurrentFlashcard());
@@ -1871,7 +2139,7 @@ function initFormulasAndFlashcardsEvents() {
 }
 
 function getFilteredFormulas() {
-  const qStr = STATE.formulaSearchQuery;
+  const normTerms = tokenizeNormalizedQuery(STATE.formulaSearchQuery);
   return STATE.formulas.filter((f) => {
     if (STATE.formulaSubFilter !== "ALL" && f.subject !== STATE.formulaSubFilter) return false;
     if (STATE.formulaCatFilter === "formula" && f.item_category !== "formula") return false;
@@ -1882,9 +2150,8 @@ function getFilteredFormulas() {
       return false;
     }
 
-    if (qStr) {
-      const hay = `${f.name} ${f.chapter_name} ${f.section_name} ${f.latex} ${f.symbol_glossary_md} ${f.conditions_md} ${f.common_traps_md} ${f.counterexamples_md}`;
-      if (!matchesNormalizedQuery(hay, qStr)) return false;
+    if (normTerms.length > 0 && !matchesPreNormalized(f._normHay, normTerms)) {
+      return false;
     }
     return true;
   });
@@ -1901,75 +2168,158 @@ function shouldFormulaBeWide(f, totalFilteredCount) {
     return true;
   }
   const lines = tex.split(/\\\\|\n/);
-  const maxLineLen = Math.max(...lines.map((l) => l.replace(/\\(text|mathrm|left|right|quad|qquad|displaystyle)\b/g, "").length));
+  const maxLineLen = Math.max(
+    ...lines.map((l) => l.replace(/\\(text|mathrm|left|right|quad|qquad|displaystyle)\b/g, "").length)
+  );
   return maxLineLen >= 68;
 }
 
 /**
- * KaTeX 渲染完成后的双帧自适应排布引擎：
- * 1) 实测所有非宽卡的 .fc-latex-box / .katex-display：若 scrollWidth > clientWidth + 4，立即升级为 .card-wide 独占一整行；
- * 2) 独占全行后（含手机/窄屏），若仍有极个别超长公式 scrollWidth > clientWidth + 2，按比例微缩该公式 .katex 字号至贴合容器宽度（下限 0.78em），彻底消灭横向拖动！
+ * 严格两阶段「批量先读后写」自适应排布引擎（0 Layout Thrashing + 增量 data-layout-done 标记）：
+ * - 仅测量尚未打 data-layout-done="1" 标记的新卡片（窗口 resize 防抖 250ms 后传入 forceAll=true 才重置重测）；
+ * - Pass 1：一次性读完所有未标 .card-wide 卡片的 scrollWidth > clientWidth + 4 -> 统一批量添加 .card-wide；
+ * - Pass 2（下一帧）：一次性读完仍超宽 .katex-display 的目标字号比例 -> 统一批量写入 font-size（下限 0.78em）并标记完成！
  */
-function adjustFormulaCardsLayout() {
+function adjustFormulaCardsLayout(forceAll = false) {
   const container = document.getElementById("formulas-list-container");
-  if (!container) return;
+  if (!container || STATE.activeView !== "formulas") return;
+
+  if (forceAll) {
+    const doneCards = container.querySelectorAll('.formula-card[data-layout-done="1"]');
+    doneCards.forEach((card) => {
+      card.removeAttribute("data-layout-done");
+      if (card.getAttribute("data-auto-wide") === "1") {
+        card.classList.remove("card-wide");
+        card.removeAttribute("data-auto-wide");
+      }
+      card.querySelectorAll(".fc-latex-box .katex").forEach((kt) => {
+        kt.style.fontSize = "";
+      });
+    });
+  }
 
   requestAnimationFrame(() => {
-    const cards = container.querySelectorAll(".formula-card");
-    cards.forEach((card) => {
-      if (card.classList.contains("card-wide")) return;
+    const pendingCards = Array.from(container.querySelectorAll('.formula-card:not([data-layout-done="1"])'));
+    if (pendingCards.length === 0) return;
+
+    // Pass 1 · 读阶段：集中读取所有非宽卡是否溢出
+    const toWiden = [];
+    for (let i = 0; i < pendingCards.length; i++) {
+      const card = pendingCards[i];
+      if (card.classList.contains("card-wide")) continue;
       const box = card.querySelector(".fc-latex-box");
-      if (!box) return;
+      if (!box) continue;
       const kd = box.querySelector(".katex-display") || box;
       if (box.scrollWidth > box.clientWidth + 4 || kd.scrollWidth > kd.clientWidth + 4) {
-        card.classList.add("card-wide");
+        toWiden.push(card);
       }
-    });
+    }
 
-    // 第二帧：等待 .card-wide 跨行重排生效后，对仍溢出的窄屏长公式做等比字号微缩
+    // Pass 1 · 写阶段：统一批量升级为 .card-wide
+    for (let i = 0; i < toWiden.length; i++) {
+      toWiden[i].classList.add("card-wide");
+      toWiden[i].setAttribute("data-auto-wide", "1");
+    }
+
+    // Pass 2（下一帧等待跨行重排生效）：集中读 -> 集中写字号缩放并打 data-layout-done="1"
     requestAnimationFrame(() => {
-      const boxes = container.querySelectorAll(".fc-latex-box");
-      boxes.forEach((box) => {
-        const katexTargets = box.querySelectorAll(".katex-display > .katex, :scope > .katex");
-        katexTargets.forEach((kt) => {
-          kt.style.fontSize = "";
-        });
+      const fontWrites = [];
 
+      for (let i = 0; i < pendingCards.length; i++) {
+        const card = pendingCards[i];
+        const box = card.querySelector(".fc-latex-box");
+        if (!box) continue;
         const availW = box.clientWidth - 8;
-        if (availW <= 60) return;
+        if (availW <= 60) continue;
 
-        // 逐个检测块级或顶层 .katex 节点
         const displays = box.querySelectorAll(".katex-display");
         if (displays.length > 0) {
-          displays.forEach((disp) => {
+          for (let j = 0; j < displays.length; j++) {
+            const disp = displays[j];
             const kt = disp.querySelector(".katex");
-            if (!kt) return;
+            if (!kt) continue;
             const sw = Math.max(disp.scrollWidth, kt.scrollWidth);
             if (sw > availW + 2) {
               const ratio = availW / sw;
               const scaledEm = Math.max(0.78, Number((1.15 * ratio).toFixed(3)));
-              kt.style.setProperty("font-size", `${scaledEm}em`, "important");
+              fontWrites.push({ el: kt, em: scaledEm });
             }
-          });
+          }
         } else if (box.scrollWidth > box.clientWidth + 2) {
           const kt = box.querySelector(".katex");
           if (kt) {
             const ratio = availW / box.scrollWidth;
             const scaledEm = Math.max(0.78, Number((1.1 * ratio).toFixed(3)));
-            kt.style.setProperty("font-size", `${scaledEm}em`, "important");
+            fontWrites.push({ el: kt, em: scaledEm });
           }
         }
-      });
+      }
+
+      // Pass 2 · 写阶段：一次性批量写入微缩字号与完成标记
+      for (let i = 0; i < fontWrites.length; i++) {
+        fontWrites[i].el.style.setProperty("font-size", `${fontWrites[i].em}em`, "important");
+      }
+      for (let i = 0; i < pendingCards.length; i++) {
+        pendingCards[i].setAttribute("data-layout-done", "1");
+      }
     });
   });
+}
+
+function hydrateLazyFormulaPlots(container) {
+  container.querySelectorAll("img[data-lazy-plot]:not([data-plot-loaded])").forEach(async (imgEl) => {
+    imgEl.setAttribute("data-plot-loaded", "1");
+    const rel = imgEl.getAttribute("data-lazy-plot");
+    try {
+      const url = await loadPrivateWebpImageUrl(rel, STATE);
+      imgEl.src = url;
+    } catch {}
+  });
+}
+
+function updateFormulasLoadMoreUI() {
+  const wrap = document.getElementById("formulas-load-more-wrap");
+  const btn = document.getElementById("formulas-load-more-btn");
+  if (!wrap || !btn) return;
+  const remain = STATE.formulaFilteredList.length - STATE.formulaRenderedCount;
+  if (remain > 0) {
+    wrap.classList.remove("hidden");
+    btn.textContent = `加载更多公式（剩余 ${remain} 张）`;
+  } else {
+    wrap.classList.add("hidden");
+  }
+}
+
+function appendNextFormulasBatch() {
+  const container = document.getElementById("formulas-list-container");
+  if (!container) return;
+  const total = STATE.formulaFilteredList.length;
+  if (STATE.formulaRenderedCount >= total) {
+    updateFormulasLoadMoreUI();
+    return;
+  }
+
+  const start = STATE.formulaRenderedCount;
+  const end = Math.min(total, start + FORMULA_PAGE_SIZE);
+  const slice = STATE.formulaFilteredList.slice(start, end);
+  const html = slice.map((f) => renderSingleFormulaCardHtml(f, total)).join("");
+
+  container.insertAdjacentHTML("beforeend", html);
+  STATE.formulaRenderedCount = end;
+
+  hydrateLazyFormulaPlots(container);
+  updateFormulasLoadMoreUI();
+  adjustFormulaCardsLayout(false);
 }
 
 function renderFormulasLibrary() {
   const container = document.getElementById("formulas-list-container");
   if (!container) return;
 
+  STATE.renderedTabs.formulas = true;
+
   const list = getFilteredFormulas();
-  if ( STATE.formulaView === "rank_weight" ) {
+  if (STATE.formulaView === "rank_weight") {
     list.sort((a, b) => getFormulaCurrentWeight(b, STATE.progress) - getFormulaCurrentWeight(a, STATE.progress));
   } else if (STATE.formulaView === "rank_freq") {
     list.sort((a, b) => (b.freq_in_800 || 0) - (a.freq_in_800 || 0));
@@ -1983,62 +2333,17 @@ function renderFormulasLibrary() {
     list.sort((a, b) => `${a.subject}_${a.chapter_name}`.localeCompare(`${b.subject}_${b.chapter_name}`, "zh-CN"));
   }
 
+  STATE.formulaFilteredList = list;
+  STATE.formulaRenderedCount = 0;
+
   if (list.length === 0) {
     container.innerHTML = `<div class="card empty-hint" style="grid-column:1/-1;">没有找到匹配的公式或易混概念条目</div>`;
+    updateFormulasLoadMoreUI();
     return;
   }
 
-  container.innerHTML = list.map((f) => renderSingleFormulaCardHtml(f, list.length)).join("");
-  adjustFormulaCardsLayout();
-
-  // 异步加载卡片中的规范标尺函数图 (优先渲染规范函数图像)
-  container.querySelectorAll("img[data-lazy-plot]").forEach(async (imgEl) => {
-    const rel = imgEl.getAttribute("data-lazy-plot");
-    try {
-      const url = await loadPrivateWebpImageUrl(rel, STATE);
-      imgEl.src = url;
-      imgEl.addEventListener("click", () => openHighResImageModal(rel, imgEl.alt || "规范标尺函数图像"));
-    } catch {}
-  });
-
-  // 穿透查看关联 800 题或讲义原题
-  container.querySelectorAll("button[data-penetrate-formula]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const fid = btn.getAttribute("data-penetrate-formula");
-      const fObj = STATE.formulas.find((x) => x.formula_id === fid);
-      if (!fObj || !fObj.related_q_ids?.length) return;
-      const matchedQs = fObj.related_q_ids.map((id) => STATE.questionMap.get(id)).filter(Boolean);
-      if (matchedQs.length === 0) {
-        showToast("未找到匹配的题目记录");
-        return;
-      }
-      STATE.practiceQueue = matchedQs;
-      STATE.currentIndex = 0;
-      window.switchAppView("practice");
-      renderCurrentPracticeQuestion();
-      renderQuestionSheetSidebar();
-      showToast(`🎯 已穿透加载「${fObj.name}」关联的 ${matchedQs.length} 道 800题/讲义真题！`);
-    });
-  });
-
-  // 单卡「⚡ 逐条拆开考我（N 题）」专项跳转（把该表拆碎后的所有原子题打包开练）
-  container.querySelectorAll("button[data-drill-formula]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const fid = btn.getAttribute("data-drill-formula");
-      const fObj = STATE.formulas.find((x) => x.formula_id === fid);
-      const matchedDrills = STATE.drills.filter((d) => d.formula_id === fid);
-      if (matchedDrills.length > 0) {
-        STATE.drillFocusedFormulaId = fid;
-        STATE.drillTierFilter = "ALL";
-        document.querySelectorAll("#drill-tier-tabs .tier-tab").forEach((t) => {
-          t.classList.toggle("active", t.getAttribute("data-dtier") === "ALL");
-        });
-        window.switchAppView("drills");
-        buildDrillsQueue();
-        showToast(`⚡ 已将《${fObj?.name || fid}》拆碎为 ${matchedDrills.length} 道原子题逐条单考！`);
-      }
-    });
-  });
+  container.innerHTML = "";
+  appendNextFormulasBatch();
 }
 
 function renderSingleFormulaCardHtml(f, totalFilteredCount = 2) {
@@ -2048,10 +2353,9 @@ function renderSingleFormulaCardHtml(f, totalFilteredCount = 2) {
     symbol: { label: "🔣 特殊符号定义", cls: "cat-symbol", badge: "badge-neutral" }
   };
   const catInfo = catMap[f.item_category] || catMap.formula;
-  const curW = getFormulaCurrentWeight(f, STATE.progress);
   const forgetCnt = (f.error_forget_count || 0) + (STATE.progress.formula_records?.[f.formula_id]?.forgets || 0);
   const relCount = (f.related_q_ids || []).length;
-  const atomicDrillCount = STATE.drills.filter((d) => d.formula_id === f.formula_id).length;
+  const atomicDrillCount = STATE.drillCountMap.get(f.formula_id) || 0;
   const wideCls = shouldFormulaBeWide(f, totalFilteredCount) ? "card-wide" : "";
 
   return `
@@ -2104,12 +2408,9 @@ function renderSingleFormulaCardHtml(f, totalFilteredCount = 2) {
 
       ${
         f.conditions_md || f.symbol_glossary_md
-          ? `<details class="fc-more-details">
+          ? `<details class="fc-more-details" data-lazy-details="${escapeHtml(f.formula_id)}">
                <summary>📖 展开适用条件与符号说明</summary>
-               <div class="fc-more-body math-prose">
-                 ${f.conditions_md ? `<div><strong>📌 适用条件：</strong>${renderMathAndMarkdown(f.conditions_md)}</div>` : ""}
-                 ${f.symbol_glossary_md ? `<div style="margin-top:0.4rem;"><strong>🔣 符号拆解：</strong>${renderMathAndMarkdown(f.symbol_glossary_md)}</div>` : ""}
-               </div>
+               <div class="fc-more-body math-prose" data-details-rendered="0"></div>
              </details>`
           : ""
       }
@@ -2120,24 +2421,24 @@ function renderSingleFormulaCardHtml(f, totalFilteredCount = 2) {
 function renderGlobalCrossSearchResults(query) {
   const box = document.getElementById("global-search-cross-results");
   if (!box) return;
-  if (!query || normalizeSearchText(query).length < 2) {
+  const normTerms = tokenizeNormalizedQuery(query);
+  if (!query || normTerms.join("").length < 2) {
     box.classList.add("hidden");
     return;
   }
 
-  const matchedKps = STATE.allKps
-    .filter((k) =>
-      matchesNormalizedQuery(`${k.title} ${k.chapter_name} ${k.content_md} ${k.purple_notes} ${k.red_notes}`, query)
-    )
-    .slice(0, 6);
-  const matchedQs = STATE.allQuestions
-    .filter((q) =>
-      matchesNormalizedQuery(
-        `${q.question_code} ${q.chapter_name} ${q.stem_md} ${(q.topic_tags || []).join(" ")} ${(q.error_tags || []).join(" ")}`,
-        query
-      )
-    )
-    .slice(0, 12);
+  const matchedKps = [];
+  for (let i = 0; i < STATE.allKps.length && matchedKps.length < 6; i++) {
+    if (matchesPreNormalized(STATE.allKps[i]._normHay, normTerms)) {
+      matchedKps.push(STATE.allKps[i]);
+    }
+  }
+  const matchedQs = [];
+  for (let i = 0; i < STATE.allQuestions.length && matchedQs.length < 12; i++) {
+    if (matchesPreNormalized(STATE.allQuestions[i]._normHay, normTerms)) {
+      matchedQs.push(STATE.allQuestions[i]);
+    }
+  }
 
   box.classList.remove("hidden");
   box.innerHTML = `
@@ -2170,9 +2471,10 @@ function renderGlobalCrossSearchResults(query) {
   document.getElementById("cross-search-practice-btn")?.addEventListener("click", () => {
     STATE.practiceQueue = matchedQs;
     STATE.currentIndex = 0;
-    window.switchAppView("practice");
+    window.switchAppView("practice", { skipAutoInit: true });
     renderCurrentPracticeQuestion();
     renderQuestionSheetSidebar();
+    STATE.renderedTabs.practice = true;
   });
 }
 
@@ -2245,25 +2547,49 @@ function handleFlashcardFeedback(remembered) {
   }
   STATE.flashcardIndex += 1;
   renderCurrentFlashcard();
-  renderFormulasLibrary();
+  if (STATE.activeView === "formulas") {
+    renderFormulasLibrary();
+  } else {
+    STATE.renderedTabs.formulas = false;
+  }
   triggerDebouncedCloudSync();
 }
 
-// ==================== 10. 模块 3.3：⚡ 公式与概念实战辨析工坊 ====================
+// ==================== 10. 模块 3.3：⚡ 公式与概念实战辨析工坊 + 🎯 我的真题弱点特训 ====================
 function initDrillsWorkshopEvents() {
-  // 双轨模式切换栏 (⚡ 碎片秒刷 pure_memory / 🧮 公式代入小计算 quick_apply / 🔀 混合全练 ALL)
+  // 四轨模式切换栏 (⚡ 碎片秒刷 / 💡 破题第一思路 / 🧮 公式代入小计算 / 🎯 我的真题弱点特训)
   document.querySelectorAll("#drill-tier-tabs .tier-tab").forEach((tab) => {
     tab.addEventListener("click", () => {
       document.querySelectorAll("#drill-tier-tabs .tier-tab").forEach((t) => t.classList.remove("active"));
       tab.classList.add("active");
-      STATE.drillTierFilter = tab.getAttribute("data-dtier");
+      const nextTier = tab.getAttribute("data-dtier");
+      STATE.drillTierFilter = nextTier;
+      if (nextTier === "weakness") {
+        STATE.drillFocusedFormulaId = "";
+      } else {
+        STATE.drillWeaknessTopic = "ALL";
+      }
       buildDrillsQueue();
     });
+  });
+
+  // 动态真题弱点专题子胶囊栏：单次容器委托
+  document.getElementById("drill-weakness-topics-bar")?.addEventListener("click", (e) => {
+    const pill = e.target.closest(".weakness-topic-pill[data-wtopic]");
+    if (!pill) return;
+    STATE.drillWeaknessTopic = pill.getAttribute("data-wtopic");
+    buildDrillsQueue();
   });
 
   // 退出单张公式大表拆碎专项
   document.getElementById("drill-exit-focused-btn")?.addEventListener("click", () => {
     STATE.drillFocusedFormulaId = "";
+    if (STATE.drillTierFilter === "ALL") {
+      STATE.drillTierFilter = "pure_memory";
+      document.querySelectorAll("#drill-tier-tabs .tier-tab").forEach((t) => {
+        t.classList.toggle("active", t.getAttribute("data-dtier") === "pure_memory");
+      });
+    }
     buildDrillsQueue();
     showToast("已恢复全库微练习抽题");
   });
@@ -2307,15 +2633,17 @@ function initDrillsWorkshopEvents() {
   document.getElementById("drill-view-formula-btn")?.addEventListener("click", () => {
     const d = STATE.drillQueue[STATE.drillIndex];
     if (!d) return;
-    const f = STATE.formulas.find((x) => x.formula_id === d.formula_id);
-    window.switchAppView("formulas");
+    const f = STATE.formulaMap.get(d.formula_id);
+    window.switchAppView("formulas", { skipAutoInit: true });
     if (f) {
       const searchEl = document.getElementById("formula-global-search");
       if (searchEl) {
         searchEl.value = f.name;
         STATE.formulaSearchQuery = f.name;
-        renderFormulasLibrary();
       }
+      renderFormulasLibrary();
+    } else if (!STATE.renderedTabs.formulas) {
+      renderFormulasLibrary();
     }
   });
 
@@ -2356,63 +2684,99 @@ function initDrillsWorkshopEvents() {
   });
 }
 
+function renderWeaknessTopicPills() {
+  const bar = document.getElementById("drill-weakness-topics-bar");
+  if (!bar) return;
+
+  if (STATE.drillTierFilter !== "weakness") {
+    bar.classList.add("hidden");
+    return;
+  }
+
+  bar.classList.remove("hidden");
+  const pillsHtml = [
+    `<button type="button" class="weakness-topic-pill ${STATE.drillWeaknessTopic === "ALL" ? "active" : ""}" data-wtopic="ALL">🎯 全部弱点 (${STATE.weaknessTotalCount})</button>`,
+    ...STATE.weaknessTopics.map(
+      (item) =>
+        `<button type="button" class="weakness-topic-pill ${STATE.drillWeaknessTopic === item.topic ? "active" : ""}" data-wtopic="${escapeHtml(
+          item.topic
+        )}">${escapeHtml(item.topic)} (${item.count})</button>`
+    )
+  ];
+  bar.innerHTML = pillsHtml.join("");
+}
+
 function buildDrillsQueue() {
+  STATE.renderedTabs.drills = true;
+
   const formulaWeightMap = new Map();
   for (const f of STATE.formulas) {
     formulaWeightMap.set(f.formula_id, getFormulaCurrentWeight(f, STATE.progress));
   }
 
-  // 更新三轨模式题量统计与单表专项横幅
-  const pureTotal = STATE.drills.filter((d) => (d.practice_tier || "pure_memory") === "pure_memory").length;
-  const firstTotal = STATE.drills.filter((d) => d.practice_tier === "first_step").length;
-  const applyTotal = STATE.drills.filter((d) => d.practice_tier === "quick_apply").length;
+  // 更新四轨模式题量统计与动态弱点专题栏
+  let pureTotal = 0;
+  let firstTotal = 0;
+  let applyTotal = 0;
+  for (const d of STATE.drills) {
+    const t = d.practice_tier || "pure_memory";
+    if (t === "pure_memory") pureTotal++;
+    else if (t === "first_step") firstTotal++;
+    else if (t === "quick_apply") applyTotal++;
+  }
   const pureEl = document.getElementById("tier-count-pure");
   const firstEl = document.getElementById("tier-count-first");
   const applyEl = document.getElementById("tier-count-apply");
+  const weakTitleEl = document.getElementById("tier-title-weakness");
+  const weakSubEl = document.getElementById("tier-count-weakness");
   if (pureEl) pureEl.textContent = `${pureTotal} 题 · 纯公式/口诀/概念`;
   if (firstEl) firstEl.textContent = `${firstTotal} 题 · 错题/紫笔 5秒定武器`;
   if (applyEl) applyEl.textContent = `${applyTotal} 题 · 带具体数轻量应用`;
+  if (weakTitleEl) weakTitleEl.textContent = `🎯 我的真题弱点特训 (${STATE.weaknessTotalCount})`;
+  if (weakSubEl) weakSubEl.textContent = `${STATE.weaknessTopics.length} 大真题自查弱点专题`;
+
+  renderWeaknessTopicPills();
 
   const focusedBar = document.getElementById("drill-focused-formula-bar");
   const focusedTitle = document.getElementById("drill-focused-formula-title");
   if (STATE.drillFocusedFormulaId) {
-    const fObj = STATE.formulas.find((x) => x.formula_id === STATE.drillFocusedFormulaId);
+    const fObj = STATE.formulaMap.get(STATE.drillFocusedFormulaId);
     focusedBar?.classList.remove("hidden");
     if (focusedTitle) {
       focusedTitle.textContent = `${fObj?.name || STATE.drillFocusedFormulaId}（共拆解 ${
-        STATE.drills.filter((d) => d.formula_id === STATE.drillFocusedFormulaId).length
+        STATE.drillCountMap.get(STATE.drillFocusedFormulaId) || 0
       } 道原子题）`;
     }
   } else {
     focusedBar?.classList.add("hidden");
   }
 
-  let list = STATE.drills.filter((d) => {
+  const matchesCoreFilters = (d, includeType = true) => {
     if (STATE.drillFocusedFormulaId && d.formula_id !== STATE.drillFocusedFormulaId) return false;
-    const tier = d.practice_tier || "pure_memory";
-    if (STATE.drillTierFilter !== "ALL" && tier !== STATE.drillTierFilter) return false;
-    if (STATE.drillTypeFilter !== "ALL" && d.drill_type !== STATE.drillTypeFilter) return false;
+    if (STATE.drillTierFilter === "weakness") {
+      const wt = String(d.weakness_topic || "").trim();
+      if (!wt) return false;
+      if (STATE.drillWeaknessTopic !== "ALL" && wt !== STATE.drillWeaknessTopic) return false;
+    } else if (STATE.drillTierFilter !== "ALL") {
+      const tier = d.practice_tier || "pure_memory";
+      if (tier !== STATE.drillTierFilter) return false;
+    }
+    if (includeType && STATE.drillTypeFilter !== "ALL" && d.drill_type !== STATE.drillTypeFilter) return false;
     if (STATE.drillSubFilter !== "ALL" && d.subject !== STATE.drillSubFilter) return false;
     if (STATE.drillCatFilter === "formula" && d.item_category === "concept") return false;
     if (STATE.drillCatFilter === "concept" && d.item_category !== "concept") return false;
     return true;
-  });
+  };
 
-  // 若当前题型在当前轨道下无匹配题（例如在「代入小计算」下点了「正误火眼金睛」），自动放宽题型筛选并提示
+  let list = STATE.drills.filter((d) => matchesCoreFilters(d, true));
+
+  // 若当前题型在当前轨道/弱点专题下无匹配题，自动放宽题型筛选
   if (list.length === 0 && STATE.drillTypeFilter !== "ALL") {
     STATE.drillTypeFilter = "ALL";
     document.querySelectorAll("#drill-type-pills .pill").forEach((b) => {
       b.classList.toggle("active", b.getAttribute("data-dtype") === "ALL");
     });
-    list = STATE.drills.filter((d) => {
-      if (STATE.drillFocusedFormulaId && d.formula_id !== STATE.drillFocusedFormulaId) return false;
-      const tier = d.practice_tier || "pure_memory";
-      if (STATE.drillTierFilter !== "ALL" && tier !== STATE.drillTierFilter) return false;
-      if (STATE.drillSubFilter !== "ALL" && d.subject !== STATE.drillSubFilter) return false;
-      if (STATE.drillCatFilter === "formula" && d.item_category === "concept") return false;
-      if (STATE.drillCatFilter === "concept" && d.item_category !== "concept") return false;
-      return true;
-    });
+    list = STATE.drills.filter((d) => matchesCoreFilters(d, false));
   }
 
   // 按关联公式的综合权重优先排序（带适度随机）
@@ -2466,6 +2830,18 @@ function renderCurrentDrillItem() {
 
   // 隐藏上一题的原题穿透按钮
   document.getElementById("drill-source-q-action")?.classList.add("hidden");
+
+  // 真题弱点专题专属徽章
+  const weakBadge = document.getElementById("drill-weakness-badge");
+  if (weakBadge) {
+    const wt = String(d.weakness_topic || "").trim();
+    if (wt) {
+      weakBadge.classList.remove("hidden");
+      weakBadge.textContent = `🎯 ${wt}`;
+    } else {
+      weakBadge.classList.add("hidden");
+    }
+  }
 
   const atomicBadge = document.getElementById("drill-atomic-tag-badge");
   if (atomicBadge) {
@@ -2634,7 +3010,7 @@ function recordDrillOutcome(d, isCorrect) {
   )}%`;
 
   // 实战反馈反哺公式权重
-  const fObj = STATE.formulas.find((f) => f.formula_id === d.formula_id);
+  const fObj = STATE.formulaMap.get(d.formula_id);
   const newW = evolveFormulaWeight(d.formula_id, fObj?.weight || 5.0, STATE.progress, isCorrect);
 
   // 展示秒判反馈与一秒击穿反例高亮
@@ -2837,15 +3213,18 @@ function openSourceQuestionModal(qId) {
       closeModal("modal-source-question");
       STATE.practiceQueue = [q];
       STATE.currentIndex = 0;
-      window.switchAppView("practice");
+      window.switchAppView("practice", { skipAutoInit: true });
       renderCurrentPracticeQuestion();
       renderQuestionSheetSidebar();
+      STATE.renderedTabs.practice = true;
       showToast(`🎯 已载入原题 #${q.question_code}`);
     };
   }
 }
 
-// ==================== 11. 模块 5：🧭 基础详解 × 强化 `[强化归纳]` 题型方法融合 ====================
+// ==================== 11. 模块 5：🧭 基础详解 × 强化 `[强化归纳]` 题型方法融合（分页懒渲染 + 200ms 防抖） ====================
+const KP_PAGE_SIZE = 20;
+
 function initKnowledgeFusionEvents() {
   document.querySelectorAll("#kp-subject-pills .pill").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -2865,17 +3244,166 @@ function initKnowledgeFusionEvents() {
     });
   });
 
-  document.getElementById("kp-search-input")?.addEventListener("input", (e) => {
-    STATE.kpSearchQuery = e.target.value.trim();
-    renderKnowledgeFusionList();
+  // 搜索框 200ms 防抖 + 中文 IME 组合输入保护
+  const kpSearchInput = document.getElementById("kp-search-input");
+  if (kpSearchInput) {
+    let kpSearchTimer = null;
+    let kpImeComposing = false;
+    const triggerKpSearch = () => {
+      clearTimeout(kpSearchTimer);
+      kpSearchTimer = setTimeout(() => {
+        STATE.kpSearchQuery = kpSearchInput.value.trim();
+        renderKnowledgeFusionList();
+      }, 200);
+    };
+    kpSearchInput.addEventListener("compositionstart", () => {
+      kpImeComposing = true;
+    });
+    kpSearchInput.addEventListener("compositionend", () => {
+      kpImeComposing = false;
+      triggerKpSearch();
+    });
+    kpSearchInput.addEventListener("input", () => {
+      if (kpImeComposing) return;
+      triggerKpSearch();
+    });
+  }
+
+  // 知识点容器单次图片点击委托
+  document.getElementById("kp-list-container")?.addEventListener("click", (e) => {
+    const img = e.target.closest("img[data-lazy-kp-plot]");
+    if (img && img.src) {
+      openHighResImageModal(img.getAttribute("data-lazy-kp-plot"), img.alt || "规范标尺函数图");
+    }
   });
+
+  // 知识点分页「加载更多」按钮 + IntersectionObserver 自动追加
+  document.getElementById("kp-load-more-btn")?.addEventListener("click", () => {
+    appendNextKpBatch();
+  });
+
+  const kpLoadWrap = document.getElementById("kp-load-more-wrap");
+  if (kpLoadWrap && typeof IntersectionObserver !== "undefined") {
+    STATE.kpObserver = new IntersectionObserver(
+      (entries) => {
+        if (
+          entries.some((ent) => ent.isIntersecting) &&
+          STATE.activeView === "knowledge" &&
+          STATE.kpRenderedCount < STATE.kpFilteredList.length
+        ) {
+          appendNextKpBatch();
+        }
+      },
+      { rootMargin: "320px 0px" }
+    );
+    STATE.kpObserver.observe(kpLoadWrap);
+  }
+}
+
+function hydrateLazyKpPlots(container) {
+  container.querySelectorAll("img[data-lazy-kp-plot]:not([data-plot-loaded])").forEach(async (imgEl) => {
+    imgEl.setAttribute("data-plot-loaded", "1");
+    const rel = imgEl.getAttribute("data-lazy-kp-plot");
+    try {
+      const url = await loadPrivateWebpImageUrl(rel, STATE);
+      imgEl.src = url;
+    } catch {}
+  });
+}
+
+function updateKpLoadMoreUI() {
+  const wrap = document.getElementById("kp-load-more-wrap");
+  const btn = document.getElementById("kp-load-more-btn");
+  if (!wrap || !btn) return;
+  const remain = STATE.kpFilteredList.length - STATE.kpRenderedCount;
+  if (remain > 0) {
+    wrap.classList.remove("hidden");
+    btn.textContent = `加载更多知识点（剩余 ${remain} 条）`;
+  } else {
+    wrap.classList.add("hidden");
+  }
+}
+
+function renderSingleKpCardHtml(kp) {
+  const isQh = kp.book_slug === "zyx_27_qh" || kp.title.includes("[强化归纳");
+  const srcBadge = isQh
+    ? `<span class="badge badge-purple">⚡ 强化讲义 · 题型方法框架</span>`
+    : kp.book_slug === "zyx_27_zero"
+    ? `<span class="badge badge-indigo">📐 零基础三角与初等函数专项</span>`
+    : `<span class="badge badge-blue">📖 基础讲义 · 定理与推导详解</span>`;
+
+  return `
+    <article class="kp-card ${isQh ? "kp-qh" : "kp-base"}">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem;flex-wrap:wrap;">
+        ${srcBadge}
+        <span class="text-muted" style="font-size:0.76rem;">${escapeHtml(kp.subject)} · ${escapeHtml(kp.chapter_name)} (p.${kp.book_page || kp.pdf_page})</span>
+      </div>
+      <h3 style="font-size:0.98rem;">${escapeHtml(kp.title)}</h3>
+      ${
+        kp.plot_img
+          ? `<div class="fc-plot-box">
+               <img data-lazy-kp-plot="${escapeHtml(kp.plot_img)}" alt="${escapeHtml(kp.title)}" />
+               <div class="text-muted" style="font-size:0.74rem;">📈 规范标尺高清函数图像（点击全屏放大）</div>
+             </div>`
+          : ""
+      }
+      <div class="kp-content-body math-prose">${renderMathAndMarkdown(kp.content_md)}</div>
+      ${
+        kp.formulas && kp.formulas.length > 0
+          ? `<div class="fc-latex-box math-prose" style="font-size:0.9rem;">
+               <div class="text-muted" style="font-size:0.75rem;margin-bottom:0.35rem;">📐 本节核心公式速览：</div>
+               <div style="display:flex;flex-direction:column;gap:0.35rem;">
+                 ${kp.formulas.slice(0, 8).map((fm) => `<div>${renderFormulaLatex(fm, false)}</div>`).join("")}
+               </div>
+             </div>`
+          : ""
+      }
+      ${
+        kp.purple_notes
+          ? `<div class="note-line pen-purple math-prose"><strong>🟣 紫笔重点/公式：</strong><div>${renderMathAndMarkdown(kp.purple_notes)}</div></div>`
+          : ""
+      }
+      ${
+        kp.red_notes
+          ? `<div class="note-line pen-red math-prose"><strong>🔴 红框重点/警示：</strong><div>${renderMathAndMarkdown(kp.red_notes)}</div></div>`
+          : ""
+      }
+      ${
+        kp.blue_notes
+          ? `<div class="note-line pen-blue math-prose"><strong>🔵 手写补充笔记：</strong><div>${renderMathAndMarkdown(kp.blue_notes)}</div></div>`
+          : ""
+      }
+    </article>
+  `;
+}
+
+function appendNextKpBatch() {
+  const container = document.getElementById("kp-list-container");
+  if (!container) return;
+  const total = STATE.kpFilteredList.length;
+  if (STATE.kpRenderedCount >= total) {
+    updateKpLoadMoreUI();
+    return;
+  }
+
+  const start = STATE.kpRenderedCount;
+  const end = Math.min(total, start + KP_PAGE_SIZE);
+  const html = STATE.kpFilteredList.slice(start, end).map(renderSingleKpCardHtml).join("");
+
+  container.insertAdjacentHTML("beforeend", html);
+  STATE.kpRenderedCount = end;
+
+  hydrateLazyKpPlots(container);
+  updateKpLoadMoreUI();
 }
 
 function renderKnowledgeFusionList() {
   const container = document.getElementById("kp-list-container");
   if (!container) return;
 
-  const qQuery = STATE.kpSearchQuery;
+  STATE.renderedTabs.knowledge = true;
+
+  const normTerms = tokenizeNormalizedQuery(STATE.kpSearchQuery);
   const filtered = STATE.allKps.filter((kp) => {
     if (STATE.kpSubFilter !== "ALL" && kp.subject !== STATE.kpSubFilter) return false;
     if (STATE.kpSrcFilter === "zyx_27_base" && kp.book_slug !== "zyx_27_base") return false;
@@ -2883,79 +3411,23 @@ function renderKnowledgeFusionList() {
     if (STATE.kpSrcFilter === "zyx_27_zero" && kp.book_slug !== "zyx_27_zero") return false;
     if (STATE.kpSrcFilter === "notes_only" && !kp.blue_notes && !kp.purple_notes && !kp.red_notes) return false;
 
-    if (qQuery) {
-      const hay = `${kp.title} ${kp.chapter_name} ${kp.content_md} ${kp.blue_notes} ${kp.purple_notes} ${kp.red_notes}`;
-      if (!matchesNormalizedQuery(hay, qQuery)) return false;
+    if (normTerms.length > 0 && !matchesPreNormalized(kp._normHay, normTerms)) {
+      return false;
     }
     return true;
   });
 
-  // 默认优先展示带规范函数图、四色笔记与强化归纳的条目，限制首屏 80 条保证极速流畅
-  const displayList = filtered.slice(0, 80);
+  STATE.kpFilteredList = filtered;
+  STATE.kpRenderedCount = 0;
 
-  container.innerHTML = displayList
-    .map((kp) => {
-      const isQh = kp.book_slug === "zyx_27_qh" || kp.title.includes("[强化归纳");
-      const srcBadge = isQh
-        ? `<span class="badge badge-purple">⚡ 强化讲义 · 题型方法框架</span>`
-        : kp.book_slug === "zyx_27_zero"
-        ? `<span class="badge badge-indigo">📐 零基础三角与初等函数专项</span>`
-        : `<span class="badge badge-blue">📖 基础讲义 · 定理与推导详解</span>`;
+  if (filtered.length === 0) {
+    container.innerHTML = `<div class="card empty-hint" style="grid-column:1/-1;">没有找到匹配的讲义知识点或题型方法</div>`;
+    updateKpLoadMoreUI();
+    return;
+  }
 
-      return `
-        <article class="kp-card ${isQh ? "kp-qh" : "kp-base"}">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.4rem;flex-wrap:wrap;">
-            ${srcBadge}
-            <span class="text-muted" style="font-size:0.76rem;">${escapeHtml(kp.subject)} · ${escapeHtml(kp.chapter_name)} (p.${kp.book_page || kp.pdf_page})</span>
-          </div>
-          <h3 style="font-size:0.98rem;">${escapeHtml(kp.title)}</h3>
-          ${
-            kp.plot_img
-              ? `<div class="fc-plot-box">
-                   <img data-lazy-kp-plot="${escapeHtml(kp.plot_img)}" alt="${escapeHtml(kp.title)}" />
-                   <div class="text-muted" style="font-size:0.74rem;">📈 规范标尺高清函数图像（点击全屏放大）</div>
-                 </div>`
-              : ""
-          }
-          <div class="kp-content-body math-prose">${renderMathAndMarkdown(kp.content_md)}</div>
-          ${
-            kp.formulas && kp.formulas.length > 0
-              ? `<div class="fc-latex-box math-prose" style="font-size:0.9rem;">
-                   <div class="text-muted" style="font-size:0.75rem;margin-bottom:0.35rem;">📐 本节核心公式速览：</div>
-                   <div style="display:flex;flex-direction:column;gap:0.35rem;">
-                     ${kp.formulas.slice(0, 8).map((fm) => `<div>${renderFormulaLatex(fm, false)}</div>`).join("")}
-                   </div>
-                 </div>`
-              : ""
-          }
-          ${
-            kp.purple_notes
-              ? `<div class="note-line pen-purple math-prose"><strong>🟣 紫笔重点/公式：</strong><div>${renderMathAndMarkdown(kp.purple_notes)}</div></div>`
-              : ""
-          }
-          ${
-            kp.red_notes
-              ? `<div class="note-line pen-red math-prose"><strong>🔴 红框重点/警示：</strong><div>${renderMathAndMarkdown(kp.red_notes)}</div></div>`
-              : ""
-          }
-          ${
-            kp.blue_notes
-              ? `<div class="note-line pen-blue math-prose"><strong>🔵 手写补充笔记：</strong><div>${renderMathAndMarkdown(kp.blue_notes)}</div></div>`
-              : ""
-          }
-        </article>
-      `;
-    })
-    .join("");
-
-  container.querySelectorAll("img[data-lazy-kp-plot]").forEach(async (imgEl) => {
-    const rel = imgEl.getAttribute("data-lazy-kp-plot");
-    try {
-      const url = await loadPrivateWebpImageUrl(rel, STATE);
-      imgEl.src = url;
-      imgEl.addEventListener("click", () => openHighResImageModal(rel, imgEl.alt || "规范标尺函数图"));
-    } catch {}
-  });
+  container.innerHTML = "";
+  appendNextKpBatch();
 }
 
 // ==================== 12. 模块 5：🤖 可插拔 AI 助教四大场景 ====================

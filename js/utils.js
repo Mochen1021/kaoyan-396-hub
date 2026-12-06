@@ -82,22 +82,37 @@ function normalizeEscapedLatex(tex) {
   return s;
 }
 
+// KaTeX 渲染结果内存缓存（避免重复调用 katex.renderToString 造成主线程卡顿）
+const KATEX_CACHE = new Map();
+const KATEX_CACHE_MAX = 8000;
+
 /**
- * 调用 KaTeX 渲染纯 LaTeX 字符串，内置容错与中文括号/混合文本自适应
+ * 调用 KaTeX 渲染纯 LaTeX 字符串，内置内存缓存与容错自适应
  */
 function katexRenderSafe(rawTex, displayMode = false) {
   const cleanTex = normalizeEscapedLatex(rawTex);
   if (!cleanTex) return "";
+  const cacheKey = `${displayMode ? 1 : 0}:${cleanTex}`;
+  const cached = KATEX_CACHE.get(cacheKey);
+  if (cached !== undefined) {
+    return cached;
+  }
+
   const katexObj = typeof window !== "undefined" ? window.katex : globalThis.katex;
   if (katexObj && typeof katexObj.renderToString === "function") {
     try {
-      return katexObj.renderToString(cleanTex, {
+      const html = katexObj.renderToString(cleanTex, {
         displayMode: Boolean(displayMode),
         throwOnError: false,
         strict: false,
         trust: true,
         macros: KATEX_MACROS
       });
+      if (KATEX_CACHE.size >= KATEX_CACHE_MAX) {
+        KATEX_CACHE.clear();
+      }
+      KATEX_CACHE.set(cacheKey, html);
+      return html;
     } catch (err) {
       return `<code class="katex-error-fallback" title="${escapeHtml(err.message)}">${escapeHtml(cleanTex)}</code>`;
     }
@@ -408,20 +423,43 @@ export function normalizeSearchText(str) {
   return String(str)
     .toLowerCase()
     .replace(/\\(mathrm|text|operatorname|mathbf|mathbb|mathcal|left|right|displaystyle|quad|qquad|,|;|!)/g, "")
-    .replace(/[\$\\\{\}\(\)\[\]\s\-_·•—–,，。、；;：:！!？?'"“”‘’`]/g, "");
+    .replace(/[\$\\\{\}\(\)\[\]\s\-_·•—–,，。、；;：:！!？?'"“”‘’`]/g, "")
+    .replace(/华莱士|瓦利斯/g, "华里士")
+    .replace(/罗比达|洛比达/g, "洛必达")
+    .replace(/莱布尼兹/g, "莱布尼茨")
+    .replace(/雅各比/g, "雅可比");
+}
+
+/**
+ * 将搜索词拆分为归一化词项数组（仅对用户输入运行一次，配合预建 _normHay 索引实现毫秒级子串匹配）
+ */
+export function tokenizeNormalizedQuery(rawQuery) {
+  const q = String(rawQuery || "").trim();
+  if (!q) return [];
+  return q
+    .split(/\s+/)
+    .map((t) => normalizeSearchText(t))
+    .filter(Boolean);
+}
+
+/**
+ * 基于预计算 _normHay 与已分词 normTerms 的零正则极速匹配
+ */
+export function matchesPreNormalized(normHay, normTerms) {
+  if (!normTerms || normTerms.length === 0) return true;
+  if (!normHay) return false;
+  for (let i = 0; i < normTerms.length; i++) {
+    if (!normHay.includes(normTerms[i])) return false;
+  }
+  return true;
 }
 
 /**
  * 支持多关键词（空格切分，全部命中的 AND 逻辑）的归一化搜索匹配
  */
 export function matchesNormalizedQuery(haystack, rawQuery) {
-  const q = String(rawQuery || "").trim();
-  if (!q) return true;
-  const normHay = normalizeSearchText(haystack);
-  const terms = q
-    .split(/\s+/)
-    .map((t) => normalizeSearchText(t))
-    .filter(Boolean);
+  const terms = tokenizeNormalizedQuery(rawQuery);
   if (terms.length === 0) return true;
-  return terms.every((term) => normHay.includes(term));
+  const normHay = normalizeSearchText(haystack);
+  return matchesPreNormalized(normHay, terms);
 }

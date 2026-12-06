@@ -209,6 +209,14 @@
                 <button id="start-daily-drill-btn" class="btn btn-primary">实战找茬特训 →</button>
               </div>
             </div>
+
+            <div class="schedule-task-box task-weakness">
+              <div class="task-meta">
+                <h3>🎯 我的真题弱点特训</h3>
+                <p>精准狙击自查暴露的 <strong id="stat-weakness-pool">66</strong> 道真题高频弱点（<strong id="stat-weakness-groups">8</strong> 大专题分项专刷）</p>
+              </div>
+              <button id="start-daily-weakness-btn" class="btn btn-weakness">🎯 直达真题弱点特训 →</button>
+            </div>
           </div>
         </div>
       </div>
@@ -647,12 +655,12 @@
       <div class="card formulas-header-card">
         <div class="formulas-top-row">
           <div>
-            <h2>📚 全量公式与核心易混概念总库（181 条核心记忆资产）</h2>
+            <h2 id="formulas-section-title">📚 全量公式与核心易混概念总库（182 条核心记忆资产）</h2>
             <p class="card-desc">融合 📖 课本印刷 + ⚫ 黑笔补充 + 🟣 紫笔遗忘 + 💡 解析册「小课堂」+ 📈 10 张带刻度标尺高清规范函数图像</p>
           </div>
           <div class="formulas-quick-btns">
             <button id="open-flashcard-modal-btn" class="btn btn-secondary">🟣 沉浸翻卡速背模式</button>
-            <button id="jump-to-drills-btn" class="btn btn-primary">⚡ 进入实战辨析工坊 (730题) →</button>
+            <button id="jump-to-drills-btn" class="btn btn-primary">⚡ 进入实战辨析工坊 (752题) →</button>
           </div>
         </div>
 
@@ -681,7 +689,7 @@
         <!-- 学科与细分类别筛选条 -->
         <div class="formulas-filter-pills-row">
           <div class="pill-group" id="formula-subject-pills">
-            <button class="pill active" data-fsub="ALL">全部学科 (181)</button>
+            <button class="pill active" data-fsub="ALL" id="pill-fsub-all">全部学科 (182)</button>
             <button class="pill" data-fsub="微积分">微积分</button>
             <button class="pill" data-fsub="线性代数">线性代数</button>
             <button class="pill" data-fsub="概率论">概率论</button>
@@ -689,9 +697,9 @@
 
           <div class="pill-group" id="formula-cat-pills">
             <button class="pill active" data-fcat="ALL">全部类型</button>
-            <button class="pill" data-fcat="formula">📐 只看公式 (84)</button>
-            <button class="pill" data-fcat="concept">🧠 只看易混概念与反例 (68)</button>
-            <button class="pill" data-fcat="symbol">🔣 特殊符号定义 (24)</button>
+            <button class="pill" data-fcat="formula" id="pill-fcat-formula">📐 只看公式 (88)</button>
+            <button class="pill" data-fcat="concept" id="pill-fcat-concept">🧠 只看易混概念与反例 (70)</button>
+            <button class="pill" data-fcat="symbol" id="pill-fcat-symbol">🔣 特殊符号定义 (24)</button>
             <button class="pill" data-fcat="has_plot">📈 含规范标尺函数图</button>
             <button class="pill" data-fcat="high_forget">🟣 紫笔曾忘/高频错</button>
           </div>
@@ -703,6 +711,9 @@
 
       <!-- 公式与易混概念卡片列表 / 章节树容器 -->
       <div id="formulas-list-container" class="formulas-grid"></div>
+      <div id="formulas-load-more-wrap" class="load-more-wrap hidden">
+        <button type="button" id="formulas-load-more-btn" class="btn btn-secondary load-more-btn">加载更多</button>
+      </div>
     </section>
 
     <!-- ---------- 视图 4: ⚡ 公式与概念实战辨析工坊 ---------- -->
@@ -710,8 +721,8 @@
       <div class="card drills-header-card">
         <div class="drills-top-row">
           <div>
-            <h2>⚡ 公式与概念实战辨析工坊（三轨 730 题 · 极速破题）</h2>
-            <p class="card-desc">内置 730 道三轨核验微练习（365 碎片秒刷 + 233 破题第一思路 + 132 公式代入小计算）+ AI 实时出题</p>
+            <h2 id="drills-section-title">⚡ 公式与概念实战辨析工坊（752 题 · 极速破题）</h2>
+            <p class="card-desc">内置 752 道三轨核验微练习 + 66 道真题弱点专项刻意练习 + AI 实时出题</p>
           </div>
           <div class="drill-streak-box">
             <div class="streak-pill">
@@ -725,11 +736,11 @@
           </div>
         </div>
 
-        <!-- 醒目三轨模式切换栏 (⚡ 碎片秒刷 / 💡 破题第一思路 / 🧮 公式代入小计算) -->
-        <div class="drill-tier-switcher" id="drill-tier-tabs" role="tablist" aria-label="三轨实战模式切换">
+        <!-- 醒目四轨道模式切换栏 (⚡ 碎片秒刷 / 💡 破题第一思路 / 🧮 公式代入小计算 / 🎯 我的真题弱点特训) -->
+        <div class="drill-tier-switcher" id="drill-tier-tabs" role="tablist" aria-label="实战特训轨道切换">
           <button type="button" class="tier-tab active" data-dtier="pure_memory">
             <span class="tier-tab-title">⚡ 碎片秒刷</span>
-            <small id="tier-count-pure">365 题 · 纯公式/口诀/概念</small>
+            <small id="tier-count-pure">373 题 · 纯公式/口诀/概念</small>
           </button>
           <button type="button" class="tier-tab" data-dtier="first_step">
             <span class="tier-tab-title">💡 破题第一思路</span>
@@ -737,9 +748,16 @@
           </button>
           <button type="button" class="tier-tab" data-dtier="quick_apply">
             <span class="tier-tab-title">🧮 公式代入小计算</span>
-            <small id="tier-count-apply">132 题 · 带具体数轻量应用</small>
+            <small id="tier-count-apply">146 题 · 带具体数轻量应用</small>
+          </button>
+          <button type="button" class="tier-tab tier-weakness" data-dtier="weakness">
+            <span class="tier-tab-title" id="tier-title-weakness">🎯 我的真题弱点特训 (66)</span>
+            <small id="tier-count-weakness">8 大真题自查弱点专题</small>
           </button>
         </div>
+
+        <!-- 🎯 动态聚合的真题弱点专题子胶囊栏（完全数据驱动，严禁硬编码） -->
+        <div id="drill-weakness-topics-bar" class="drill-weakness-topics-bar hidden" role="group" aria-label="真题弱点专题筛选"></div>
 
         <!-- 单张公式大表专项拆考提示条（当点击某张卡片的「⚡ 逐条拆开考我」时展示） -->
         <div id="drill-focused-formula-bar" class="drill-focused-formula-bar hidden">
@@ -785,6 +803,7 @@
           <div class="drill-meta-header">
             <div class="drill-badges">
               <span class="badge badge-indigo" id="drill-tier-badge">⚡ 碎片秒刷</span>
+              <span class="badge badge-weakness hidden" id="drill-weakness-badge">🎯 弱点专题</span>
               <span class="badge badge-purple" id="drill-atomic-tag-badge">🏷️ 核心考点</span>
               <span class="badge badge-neutral" id="drill-type-badge">🔍 找茬单选</span>
               <span class="badge badge-neutral" id="drill-subject-badge">微积分</span>
@@ -852,6 +871,9 @@
       </div>
 
       <div id="kp-list-container" class="kp-list-grid"></div>
+      <div id="kp-load-more-wrap" class="load-more-wrap hidden">
+        <button type="button" id="kp-load-more-btn" class="btn btn-secondary load-more-btn">加载更多</button>
+      </div>
     </section>
 
     <!-- ---------- 视图 6: 🤖 可插拔 AI 助教诊断与阶段总结中心 ---------- -->
