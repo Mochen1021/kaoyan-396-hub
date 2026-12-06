@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500;600;700&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="css/app.css" />
+  <link rel="stylesheet" href="css/app.css?v=1.11.0" />
 </head>
 <body>
   <!-- ================= 1. 启动密码门禁解锁屏 ================= -->
@@ -213,7 +213,7 @@
             <div class="schedule-task-box task-weakness">
               <div class="task-meta">
                 <h3>🎯 我的真题弱点特训</h3>
-                <p>精准狙击自查暴露的 <strong id="stat-weakness-pool">66</strong> 道真题高频弱点（<strong id="stat-weakness-groups">8</strong> 大专题分项专刷）</p>
+                <p>精准狙击自查暴露的 <strong id="stat-weakness-pool">102</strong> 道真题高频弱点（<strong id="stat-weakness-groups">11</strong> 大专题分项专刷）</p>
               </div>
               <button id="start-daily-weakness-btn" class="btn btn-weakness">🎯 直达真题弱点特训 →</button>
             </div>
@@ -655,12 +655,12 @@
       <div class="card formulas-header-card">
         <div class="formulas-top-row">
           <div>
-            <h2 id="formulas-section-title">📚 全量公式与核心易混概念总库（182 条核心记忆资产）</h2>
+            <h2 id="formulas-section-title">📚 全量公式与核心易混概念总库（184 条核心记忆资产）</h2>
             <p class="card-desc">融合 📖 课本印刷 + ⚫ 黑笔补充 + 🟣 紫笔遗忘 + 💡 解析册「小课堂」+ 📈 10 张带刻度标尺高清规范函数图像</p>
           </div>
           <div class="formulas-quick-btns">
             <button id="open-flashcard-modal-btn" class="btn btn-secondary">🟣 沉浸翻卡速背模式</button>
-            <button id="jump-to-drills-btn" class="btn btn-primary">⚡ 进入实战辨析工坊 (752题) →</button>
+            <button id="jump-to-drills-btn" class="btn btn-primary">⚡ 进入实战辨析工坊 (788题) →</button>
           </div>
         </div>
 
@@ -721,8 +721,8 @@
       <div class="card drills-header-card">
         <div class="drills-top-row">
           <div>
-            <h2 id="drills-section-title">⚡ 公式与概念实战辨析工坊（752 题 · 极速破题）</h2>
-            <p class="card-desc">内置 752 道三轨核验微练习 + 66 道真题弱点专项刻意练习 + AI 实时出题</p>
+            <h2 id="drills-section-title">⚡ 公式与概念实战辨析工坊（788 题 · 极速破题）</h2>
+            <p class="card-desc">内置 788 道三轨核验微练习 + 102 道真题弱点专项刻意练习 + AI 实时出题</p>
           </div>
           <div class="drill-streak-box">
             <div class="streak-pill">
@@ -802,6 +802,7 @@
         <div class="card drill-stage-card" id="drill-stage-card">
           <div class="drill-meta-header">
             <div class="drill-badges">
+              <span class="badge badge-lookup-boost hidden" id="drill-lookup-badge">📌 刚才查过 · 优先巩固</span>
               <span class="badge badge-indigo" id="drill-tier-badge">⚡ 碎片秒刷</span>
               <span class="badge badge-weakness hidden" id="drill-weakness-badge">🎯 弱点专题</span>
               <span class="badge badge-purple" id="drill-atomic-tag-badge">🏷️ 核心考点</span>
@@ -1227,9 +1228,16 @@
     </div>
   </div>
 
+  <!-- 📌 公式库划选单条精准标忘悬浮按钮 -->
+  <div id="formula-selection-popover" class="formula-selection-popover hidden" role="dialog" aria-label="划选公式标忘提权">
+    <button type="button" id="formula-selection-mark-btn" class="btn btn-sm btn-lookup-float">
+      📌 标记这条没想起来（+提权）
+    </button>
+  </div>
+
   <!-- 轻量 Toast 提示容器 -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="js/app.js"></script>
+  <script type="module" src="js/app.js?v=1.11.0"></script>
 </body>
 </html>

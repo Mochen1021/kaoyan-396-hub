@@ -9,8 +9,8 @@
  * + ⚡ 公式辨析工坊实时加练找茬题
  */
 
-import { githubGetFile, githubPutFile, getGhConfig } from "./sync.js";
-import { utf8ToBase64 } from "./utils.js";
+import { githubGetFile, githubPutFile, getGhConfig } from "./sync.js?v=1.11.0";
+import { utf8ToBase64 } from "./utils.js?v=1.11.0";
 
 const LS_AI_CFG = "kaoyan396_ai_config_v1";
 

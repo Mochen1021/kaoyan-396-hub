@@ -513,6 +513,49 @@ body {
   filter: brightness(1.06);
 }
 
+/* 📌 公式库卡片一键标忘提权按钮 */
+.btn-lookup-forget {
+  background: rgba(245, 158, 11, 0.14);
+  color: #B45309;
+  border-color: rgba(245, 158, 11, 0.55);
+}
+.btn-lookup-forget:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: #D97706;
+}
+html[data-theme="dark"] .btn-lookup-forget {
+  background: rgba(245, 158, 11, 0.18);
+  color: #FCD34D;
+  border-color: rgba(251, 191, 36, 0.5);
+}
+.btn-lookup-forget.is-boosted {
+  background: linear-gradient(135deg, #D97706 0%, #E11D48 100%);
+  color: #fff;
+  border-color: #B45309;
+}
+
+/* 📌 划选单条公式精准标忘悬浮条 */
+.formula-selection-popover {
+  position: fixed;
+  z-index: 2600;
+  pointer-events: auto;
+  filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.24));
+}
+
+.btn-lookup-float {
+  background: linear-gradient(135deg, #D97706 0%, #E11D48 100%);
+  color: #fff;
+  border: 2px solid #FFFBEB;
+  border-radius: 999px;
+  padding: 0.45rem 0.95rem;
+  font-size: 0.9rem;
+  font-weight: 800;
+  box-shadow: var(--shadow-md);
+}
+.btn-lookup-float:hover {
+  filter: brightness(1.08);
+}
+
 .btn-link {
   background: none;
   border: none;
@@ -578,6 +621,18 @@ body {
 .badge-neutral { background: var(--bg-elevated); color: var(--text-secondary); border: 1px solid var(--border-hairline); }
 .badge-weakness { background: rgba(234, 88, 12, 0.14); color: #C2410C; border: 1px solid rgba(234, 88, 12, 0.45); }
 html[data-theme="dark"] .badge-weakness { background: rgba(251, 146, 60, 0.18); color: #FDBA74; border-color: rgba(251, 146, 60, 0.5); }
+
+.badge-lookup-boost {
+  background: linear-gradient(135deg, rgba(217, 119, 6, 0.18) 0%, rgba(225, 29, 72, 0.18) 100%);
+  color: #BE123C;
+  border: 1.5px solid rgba(225, 29, 72, 0.55);
+  font-weight: 800;
+}
+html[data-theme="dark"] .badge-lookup-boost {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.26) 0%, rgba(244, 63, 94, 0.26) 100%);
+  color: #FDE68A;
+  border-color: rgba(251, 191, 36, 0.65);
+}
 
 .pill-group {
   display: flex;
@@ -1867,13 +1922,15 @@ html[data-theme="dark"] .drill-weakness-topics-bar {
   flex-shrink: 0;
 }
 
-/* 核心公式框取消双重字号叠加，清晰易读且不虚胖爆框 */
+/* 核心公式框取消双重字号叠加，清晰易读且不虚胖爆框，允许划选单条公式标忘 */
 .fc-latex-box {
   padding: 0.9rem 1.1rem;
   border-radius: 12px;
   background: var(--bg-elevated);
   border: 1.5px solid var(--border-hairline);
   font-size: 1rem;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .fc-plot-box {

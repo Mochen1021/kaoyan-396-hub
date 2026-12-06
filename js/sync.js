@@ -2,7 +2,7 @@
  * 396 经综数学复习台 · GitHub 私有仓库 Contents API 云同步、本地预览加载与透明动态权重引擎
  */
 
-import { idbGet, idbPut, utf8ToBase64, base64ToUtf8, todayDateKey, showToast } from "./utils.js";
+import { idbGet, idbPut, utf8ToBase64, base64ToUtf8, todayDateKey, showToast } from "./utils.js?v=1.11.0";
 
 const LS_GH_CFG = "kaoyan396_gh_config_v1";
 const LS_PROGRESS = "kaoyan396_progress_v1";
@@ -133,6 +133,15 @@ export function evolveQuestionWeight(q, progress, { isCorrect, timeSpentSec, for
   return w;
 }
 
+export const LOOKUP_BOOST_WINDOW_MS = 72 * 3600 * 1000;
+
+export function isFormulaLookupBoostActive(rec, now = Date.now()) {
+  if (!rec) return false;
+  const boost = Number(rec.lookup_boost || 0);
+  const ts = Number(rec.last_lookup_at || 0);
+  return boost > 0 && ts > 0 && now - ts <= LOOKUP_BOOST_WINDOW_MS;
+}
+
 export function getFormulaCurrentWeight(f, progress) {
   const rec = progress?.formula_records?.[f.formula_id];
   if (rec && typeof rec.weight === "number") {
@@ -141,7 +150,60 @@ export function getFormulaCurrentWeight(f, progress) {
   return Number((f.weight || 1.0).toFixed(2));
 }
 
-export function evolveFormulaWeight(formulaId, baseWeight, progress, isCorrect) {
+/**
+ * 📌 查公式即标忘提权：写入 forgets / last_lookup_at / lookup_boost / lookup_snippets / lookup_drill_ids
+ */
+export function recordFormulaLookupForget(formulaObj, progress, { snippet = "", matchedDrillId = "" } = {}) {
+  const formulaId = formulaObj?.formula_id;
+  if (!formulaId) return null;
+  if (!progress.formula_records) progress.formula_records = {};
+
+  const now = Date.now();
+  const prev = progress.formula_records[formulaId] || {
+    reviews: 0,
+    forgets: 0,
+    streak: 0,
+    weight: formulaObj?.weight || 5.0,
+    updated_at: 0
+  };
+
+  const activeOldBoost = isFormulaLookupBoostActive(prev, now) ? Number(prev.lookup_boost || 0) : 0;
+  const nextBoost = Math.min(5, activeOldBoost + 1);
+  const baseW = typeof prev.weight === "number" ? prev.weight : (formulaObj?.weight || 5.0);
+  const nextW = Number(Math.min(25.0, baseW + 2.0).toFixed(2));
+
+  const cleanSnippet = String(snippet || "").replace(/\s+/g, " ").trim().slice(0, 100);
+  const oldSnippets = Array.isArray(prev.lookup_snippets) ? prev.lookup_snippets : [];
+  const nextSnippets = cleanSnippet
+    ? [cleanSnippet, ...oldSnippets.filter((s) => s !== cleanSnippet)].slice(0, 8)
+    : oldSnippets.slice(0, 8);
+
+  const oldDrillIds = Array.isArray(prev.lookup_drill_ids) ? prev.lookup_drill_ids : [];
+  const nextDrillIds = matchedDrillId
+    ? [matchedDrillId, ...oldDrillIds.filter((id) => id !== matchedDrillId)].slice(0, 8)
+    : oldDrillIds.slice(0, 8);
+
+  const nextRec = {
+    ...prev,
+    forgets: (prev.forgets || 0) + 1,
+    streak: 0,
+    weight: nextW,
+    last_lookup_at: now,
+    lookup_boost: nextBoost,
+    lookup_correct_streak: 0,
+    lookup_snippets: nextSnippets,
+    lookup_drill_ids: nextDrillIds,
+    updated_at: now
+  };
+
+  progress.formula_records[formulaId] = nextRec;
+  saveLocalProgress(progress);
+  return nextRec;
+}
+
+export function evolveFormulaWeight(formulaId, baseWeight, progress, isCorrect, drillId = "") {
+  if (!progress.formula_records) progress.formula_records = {};
+  const now = Date.now();
   const prev = progress.formula_records[formulaId] || {
     reviews: 0,
     forgets: 0,
@@ -153,21 +215,50 @@ export function evolveFormulaWeight(formulaId, baseWeight, progress, isCorrect) 
   let streak = prev.streak || 0;
   let forgets = prev.forgets || 0;
 
+  let lookupBoost = Number(prev.lookup_boost || 0);
+  let lastLookupAt = Number(prev.last_lookup_at || 0);
+  let lookupCorrectStreak = Number(prev.lookup_correct_streak || 0);
+  let lookupDrillIds = Array.isArray(prev.lookup_drill_ids) ? [...prev.lookup_drill_ids] : [];
+  const wasBoosted = isFormulaLookupBoostActive(prev, now);
+
   if (!isCorrect) {
     w = Math.min(25.0, w * 1.45 + 1.5);
     streak = 0;
     forgets += 1;
+    if (wasBoosted) {
+      lookupCorrectStreak = 0;
+      lastLookupAt = now;
+    }
   } else {
     streak += 1;
     w = Math.max(0.4, w * (streak >= 2 ? 0.72 : 0.85));
+    if (wasBoosted) {
+      lookupCorrectStreak += 1;
+      if (lookupCorrectStreak >= 2) {
+        // 连续答对 2 次：自动递减/清零 lookup_boost 恢复正常权重
+        lookupBoost = Math.max(0, lookupBoost - 1);
+        lookupCorrectStreak = 0;
+        if (drillId) {
+          lookupDrillIds = lookupDrillIds.filter((id) => id !== drillId);
+        }
+        if (lookupBoost === 0) {
+          lookupDrillIds = [];
+        }
+      }
+    }
   }
 
   progress.formula_records[formulaId] = {
+    ...prev,
     reviews: (prev.reviews || 0) + 1,
     forgets,
     streak,
     weight: Number(w.toFixed(2)),
-    updated_at: Date.now()
+    last_lookup_at: lastLookupAt,
+    lookup_boost: lookupBoost,
+    lookup_correct_streak: lookupCorrectStreak,
+    lookup_drill_ids: lookupDrillIds,
+    updated_at: now
   };
 
   const dayKey = todayDateKey();

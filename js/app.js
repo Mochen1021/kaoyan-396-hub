@@ -17,7 +17,7 @@ import {
   showToast,
   formatSeconds,
   todayDateKey
-} from "./utils.js";
+} from "./utils.js?v=1.11.0";
 
 import {
   getGhConfig,
@@ -29,14 +29,16 @@ import {
   evolveQuestionWeight,
   getFormulaCurrentWeight,
   evolveFormulaWeight,
+  isFormulaLookupBoostActive,
+  recordFormulaLookupForget,
   mergeProgressObjects,
   syncProgressWithGithub,
   loadAllStudyBundles,
   loadPrivateWebpImageUrl,
   uploadHandwritingDraftWebp
-} from "./sync.js";
+} from "./sync.js?v=1.11.0";
 
-import { ApplePencilCanvasController } from "./canvas.js";
+import { ApplePencilCanvasController } from "./canvas.js?v=1.11.0";
 
 import {
   getAiConfig,
@@ -48,7 +50,7 @@ import {
   buildQuestionFullContext,
   generateAiVariantQuestion,
   generateAiFormulaDrill
-} from "./ai.js";
+} from "./ai.js?v=1.11.0";
 
 // ==================== 全局运行时状态 ====================
 const STATE = {
@@ -496,6 +498,9 @@ function initNavigationAndTopbar() {
         renderKnowledgeFusionList();
         STATE.renderedTabs.knowledge = true;
       }
+    }
+    if (navKey !== "formulas") {
+      hideFormulaSelectionPopover();
     }
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -2041,6 +2046,17 @@ function initFormulasAndFlashcardsEvents() {
   const formulasContainer = document.getElementById("formulas-list-container");
   if (formulasContainer) {
     formulasContainer.addEventListener("click", (e) => {
+      const lookupBtn = e.target.closest("button[data-lookup-formula]");
+      if (lookupBtn) {
+        const fid = lookupBtn.getAttribute("data-lookup-formula");
+        const fObj = STATE.formulaMap.get(fid);
+        if (fObj) {
+          const cardEl = lookupBtn.closest(".formula-card");
+          handleFormulaLookupMark(fObj, { cardEl });
+        }
+        return;
+      }
+
       const drillBtn = e.target.closest("button[data-drill-formula]");
       if (drillBtn) {
         const fid = drillBtn.getAttribute("data-drill-formula");
@@ -2131,11 +2147,218 @@ function initFormulasAndFlashcardsEvents() {
     STATE.formulaObserver.observe(loadMoreWrap);
   }
 
+  // 划选公式卡单条公式精准标忘悬浮条
+  initFormulaSelectionPopover();
+
   // 沉浸式翻卡事件
   document.getElementById("flashcard-box")?.addEventListener("click", () => flipCurrentFlashcard());
   document.getElementById("fc-flip-btn")?.addEventListener("click", () => flipCurrentFlashcard());
   document.getElementById("fc-forgot-btn")?.addEventListener("click", () => handleFlashcardFeedback(false));
   document.getElementById("fc-know-btn")?.addEventListener("click", () => handleFlashcardFeedback(true));
+}
+
+let PENDING_FORMULA_SELECTION = null;
+
+function hideFormulaSelectionPopover() {
+  const pop = document.getElementById("formula-selection-popover");
+  if (pop) pop.classList.add("hidden");
+  PENDING_FORMULA_SELECTION = null;
+}
+
+/**
+ * 将鼠标划选的 KaTeX 文本转为检索特征，匹配该公式卡下最贴合的原子微练习题
+ */
+function findBestMatchingSubDrill(formulaId, rawSnippet) {
+  const candidates = STATE.drills.filter((d) => d.formula_id === formulaId);
+  if (candidates.length === 0) return null;
+  if (candidates.length === 1) return candidates[0];
+
+  const asciiSnippet = String(rawSnippet || "")
+    .replace(/∫/g, " int ")
+    .replace(/√/g, " sqrt ")
+    .replace(/²/g, "2")
+    .replace(/³/g, "3")
+    .replace(/π/g, " pi ")
+    .replace(/α/g, " alpha ")
+    .replace(/∞/g, " infty ")
+    .replace(/[−–—]/g, "-")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const normFull = normalizeSearchText(asciiSnippet);
+  const rawTokens = asciiSnippet
+    .toLowerCase()
+    .split(/[^a-z0-9\u4e00-\u9fa5]+/)
+    .filter((t) => t.length >= 2);
+  // 提取常见数学函数/关键片段
+  const mathKeywords = [
+    "arcsin", "arccos", "arctan", "arccot", "sinh", "cosh", "sec", "csc", "tan", "cot", "sin", "cos", "ln", "log", "sqrt", "ax", "ex", "xa"
+  ].filter((kw) => normFull.includes(kw));
+  const tokens = Array.from(new Set([...rawTokens, ...mathKeywords]));
+
+  let best = candidates[0];
+  let bestScore = -1;
+  for (const d of candidates) {
+    const optText =
+      d.options && typeof d.options === "object"
+        ? Array.isArray(d.options.pairs)
+          ? d.options.pairs.flat().join(" ")
+          : Object.values(d.options).join(" ")
+        : "";
+    const hay = normalizeSearchText(`${d.atomic_tag || ""} ${d.prompt_md || ""} ${d.explanation_md || ""} ${optText}`);
+    let score = 0;
+    if (normFull.length >= 3 && hay.includes(normFull.slice(0, 18))) {
+      score += 12;
+    }
+    for (const tok of tokens) {
+      if (hay.includes(tok)) {
+        score += tok.length >= 3 ? 4 : 2;
+      }
+    }
+    if ((d.practice_tier || "pure_memory") === "pure_memory") {
+      score += 0.5;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = d;
+    }
+  }
+  return best;
+}
+
+function handleFormulaLookupMark(fObj, { snippet = "", matchedDrill = null, cardEl = null } = {}) {
+  const rec = recordFormulaLookupForget(fObj, STATE.progress, {
+    snippet,
+    matchedDrillId: matchedDrill?.drill_id || ""
+  });
+  if (!rec) return;
+
+  // 立即更新卡片上的按钮高亮与错忘计数徽章
+  const targetCard =
+    cardEl || document.querySelector(`#formulas-list-container .formula-card[data-formula-id="${CSS.escape(fObj.formula_id)}"]`);
+  if (targetCard) {
+    const btn = targetCard.querySelector("button[data-lookup-formula]");
+    if (btn) {
+      btn.classList.add("is-boosted");
+      btn.textContent = "✅ 已提权 · 稍后优先考你";
+    }
+    const forgetTotal = (fObj.error_forget_count || 0) + (rec.forgets || 0);
+    const badgeRow = targetCard.querySelector(".fc-title-area > div");
+    let forgetBadge = targetCard.querySelector("[data-forget-badge]");
+    if (forgetBadge) {
+      forgetBadge.textContent = `🚨 错忘 ${forgetTotal}`;
+    } else if (badgeRow && forgetTotal > 0) {
+      badgeRow.insertAdjacentHTML(
+        "beforeend",
+        `<span class="badge badge-red" data-forget-badge="1">🚨 错忘 ${forgetTotal}</span>`
+      );
+    }
+  }
+
+  // 标记微练习队列待刷新，切过去立刻把刚查过的公式排到前 3-5 题！
+  STATE.renderedTabs.drills = false;
+  triggerDebouncedCloudSync();
+
+  if (snippet) {
+    const targetName = matchedDrill?.atomic_tag ? `${fObj.name} · ${matchedDrill.atomic_tag}` : fObj.name;
+    showToast(`📌 已精准标忘提权「${targetName}」· 稍后「⚡ 碎片秒刷」优先考你！`);
+  } else {
+    showToast(`📌 已提权《${fObj.name}》· 稍后切到「⚡ 碎片秒刷」将优先考你！`);
+  }
+}
+
+function initFormulaSelectionPopover() {
+  const pop = document.getElementById("formula-selection-popover");
+  const markBtn = document.getElementById("formula-selection-mark-btn");
+  const formulasContainer = document.getElementById("formulas-list-container");
+  if (!pop || !markBtn || !formulasContainer) return;
+
+  const inspectSelection = () => {
+    if (STATE.activeView !== "formulas") {
+      hideFormulaSelectionPopover();
+      return;
+    }
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+      hideFormulaSelectionPopover();
+      return;
+    }
+    const rawText = sel.toString().replace(/\s+/g, " ").trim();
+    if (!rawText) {
+      hideFormulaSelectionPopover();
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    const node = range.commonAncestorContainer;
+    const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    const latexBox = el?.closest(".fc-latex-box");
+    const card = latexBox?.closest(".formula-card[data-formula-id]");
+    if (!latexBox || !card) {
+      hideFormulaSelectionPopover();
+      return;
+    }
+
+    const rect = range.getBoundingClientRect();
+    if (!rect || (rect.width === 0 && rect.height === 0)) {
+      hideFormulaSelectionPopover();
+      return;
+    }
+
+    PENDING_FORMULA_SELECTION = {
+      formulaId: card.getAttribute("data-formula-id"),
+      snippet: rawText.slice(0, 100),
+      cardEl: card
+    };
+
+    pop.classList.remove("hidden");
+    const popW = pop.offsetWidth || 230;
+    const popH = pop.offsetHeight || 42;
+    const left = Math.max(12, Math.min(window.innerWidth - popW - 12, rect.left + rect.width / 2 - popW / 2));
+    const top = rect.top > popH + 18 ? rect.top - popH - 10 : Math.min(window.innerHeight - popH - 12, rect.bottom + 10);
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(top)}px`;
+  };
+
+  formulasContainer.addEventListener("mouseup", () => setTimeout(inspectSelection, 10));
+  formulasContainer.addEventListener("touchend", () => setTimeout(inspectSelection, 40));
+
+  let selTimer = null;
+  document.addEventListener("selectionchange", () => {
+    if (STATE.activeView !== "formulas") return;
+    clearTimeout(selTimer);
+    selTimer = setTimeout(inspectSelection, 120);
+  });
+
+  // 阻止 mousedown 导致选区提前被清空
+  markBtn.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+  });
+
+  markBtn.addEventListener("click", () => {
+    if (!PENDING_FORMULA_SELECTION) return;
+    const { formulaId, snippet, cardEl } = PENDING_FORMULA_SELECTION;
+    const fObj = STATE.formulaMap.get(formulaId);
+    if (fObj) {
+      const matchedDrill = findBestMatchingSubDrill(formulaId, snippet);
+      handleFormulaLookupMark(fObj, { snippet, matchedDrill, cardEl });
+    }
+    try {
+      window.getSelection()?.removeAllRanges();
+    } catch {}
+    hideFormulaSelectionPopover();
+  });
+
+  document.addEventListener("mousedown", (e) => {
+    if (!pop.classList.contains("hidden") && !pop.contains(e.target)) {
+      hideFormulaSelectionPopover();
+    }
+  });
+  window.addEventListener("scroll", () => {
+    if (!pop.classList.contains("hidden")) hideFormulaSelectionPopover();
+  }, { passive: true });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") hideFormulaSelectionPopover();
+  });
 }
 
 function getFilteredFormulas() {
@@ -2353,7 +2576,9 @@ function renderSingleFormulaCardHtml(f, totalFilteredCount = 2) {
     symbol: { label: "🔣 特殊符号定义", cls: "cat-symbol", badge: "badge-neutral" }
   };
   const catInfo = catMap[f.item_category] || catMap.formula;
-  const forgetCnt = (f.error_forget_count || 0) + (STATE.progress.formula_records?.[f.formula_id]?.forgets || 0);
+  const fRec = STATE.progress.formula_records?.[f.formula_id];
+  const isLookupBoosted = isFormulaLookupBoostActive(fRec);
+  const forgetCnt = (f.error_forget_count || 0) + (fRec?.forgets || 0);
   const relCount = (f.related_q_ids || []).length;
   const atomicDrillCount = STATE.drillCountMap.get(f.formula_id) || 0;
   const wideCls = shouldFormulaBeWide(f, totalFilteredCount) ? "card-wide" : "";
@@ -2366,11 +2591,14 @@ function renderSingleFormulaCardHtml(f, totalFilteredCount = 2) {
             <span class="badge ${catInfo.badge}">${catInfo.label}</span>
             <span class="badge badge-neutral">${escapeHtml(f.subject)} · ${escapeHtml(f.chapter_name)}</span>
             <span class="badge badge-indigo">🔥 考频 ${f.freq_in_800 || 0}</span>
-            ${forgetCnt > 0 ? `<span class="badge badge-red">🚨 错忘 ${forgetCnt}</span>` : ""}
+            ${forgetCnt > 0 ? `<span class="badge badge-red" data-forget-badge="1">🚨 错忘 ${forgetCnt}</span>` : ""}
           </div>
           <h3 class="fc-big-title">${escapeHtml(f.name)}</h3>
         </div>
         <div class="fc-data-badges">
+          <button type="button" class="btn btn-sm btn-lookup-forget ${isLookupBoosted ? "is-boosted" : ""}" data-lookup-formula="${escapeHtml(f.formula_id)}">${
+            isLookupBoosted ? "✅ 已提权 · 稍后优先考你" : "📌 刚查过/没想起"
+          }</button>
           ${
             atomicDrillCount > 0
               ? `<button type="button" class="btn btn-sm btn-primary atomic-quiz-me-btn" data-drill-formula="${escapeHtml(f.formula_id)}">⚡ 拆开考我 (${atomicDrillCount}题)</button>`
@@ -2779,12 +3007,25 @@ function buildDrillsQueue() {
     list = STATE.drills.filter((d) => matchesCoreFilters(d, false));
   }
 
-  // 按关联公式的综合权重优先排序（带适度随机）
-  list.sort((a, b) => {
-    const wa = (formulaWeightMap.get(a.formula_id) || 5.0) + Math.random() * 3.0;
-    const wb = (formulaWeightMap.get(b.formula_id) || 5.0) + Math.random() * 3.0;
-    return wb - wa;
-  });
+  // 按关联公式的综合权重 + 72小时内「📌 刚查过/标忘」临时超高提权优先排序
+  const nowTs = Date.now();
+  const scoreMap = new Map();
+  for (const d of list) {
+    let score = (formulaWeightMap.get(d.formula_id) || 5.0) + Math.random() * 3.0;
+    const rec = STATE.progress.formula_records?.[d.formula_id];
+    if (isFormulaLookupBoostActive(rec, nowTs)) {
+      const boostLvl = Number(rec.lookup_boost || 1);
+      score += 50 * boostLvl;
+      if ((d.practice_tier || "pure_memory") === "pure_memory") {
+        score += 12;
+      }
+      if (Array.isArray(rec.lookup_drill_ids) && rec.lookup_drill_ids.includes(d.drill_id)) {
+        score += 45;
+      }
+    }
+    scoreMap.set(d.drill_id, score);
+  }
+  list.sort((a, b) => (scoreMap.get(b.drill_id) || 0) - (scoreMap.get(a.drill_id) || 0));
 
   STATE.drillQueue = list;
   STATE.drillIndex = 0;
@@ -2830,6 +3071,19 @@ function renderCurrentDrillItem() {
 
   // 隐藏上一题的原题穿透按钮
   document.getElementById("drill-source-q-action")?.classList.add("hidden");
+
+  // 📌 「刚才查过 · 优先巩固」提权徽章
+  const lookupBadge = document.getElementById("drill-lookup-badge");
+  if (lookupBadge) {
+    const fRec = STATE.progress.formula_records?.[d.formula_id];
+    if (isFormulaLookupBoostActive(fRec)) {
+      lookupBadge.classList.remove("hidden");
+      lookupBadge.textContent =
+        fRec.lookup_correct_streak === 1 ? "📌 刚才查过 · 再对1次降权" : "📌 刚才查过 · 优先巩固";
+    } else {
+      lookupBadge.classList.add("hidden");
+    }
+  }
 
   // 真题弱点专题专属徽章
   const weakBadge = document.getElementById("drill-weakness-badge");
@@ -3009,9 +3263,26 @@ function recordDrillOutcome(d, isCorrect) {
     (STATE.drillSessionCorrect / STATE.drillSessionTotal) * 100
   )}%`;
 
-  // 实战反馈反哺公式权重
+  // 实战反馈反哺公式权重 + 「查公式即标忘」连对 2 次自动降权闭环
   const fObj = STATE.formulaMap.get(d.formula_id);
-  const newW = evolveFormulaWeight(d.formula_id, fObj?.weight || 5.0, STATE.progress, isCorrect);
+  const wasLookupBoosted = isFormulaLookupBoostActive(STATE.progress.formula_records?.[d.formula_id]);
+  const newW = evolveFormulaWeight(d.formula_id, fObj?.weight || 5.0, STATE.progress, isCorrect, d.drill_id);
+  const afterRec = STATE.progress.formula_records?.[d.formula_id];
+  const stillLookupBoosted = isFormulaLookupBoostActive(afterRec);
+
+  let lookupClosureNote = "";
+  if (wasLookupBoosted && isCorrect) {
+    const lookupBadge = document.getElementById("drill-lookup-badge");
+    if (!stillLookupBoosted) {
+      STATE.renderedTabs.formulas = false;
+      lookupBadge?.classList.add("hidden");
+      lookupClosureNote = " · 🎉 刚才查过的公式已连对 2 次，优先提权已清零恢复正常权重！";
+      showToast("🎉 已连续答对 2 次，刚才查过的公式已恢复正常权重！");
+    } else if (afterRec?.lookup_correct_streak === 1) {
+      if (lookupBadge) lookupBadge.textContent = "📌 刚才查过 · 再对1次降权";
+      lookupClosureNote = " · 📌 优先巩固进度 1/2（再连对 1 次恢复正常权重）";
+    }
+  }
 
   // 展示秒判反馈与一秒击穿反例高亮
   const fbBox = document.getElementById("drill-feedback-box");
@@ -3019,7 +3290,7 @@ function recordDrillOutcome(d, isCorrect) {
     fbBox.classList.remove("hidden");
     const titleEl = document.getElementById("drill-verdict-title");
     titleEl.innerHTML = isCorrect
-      ? `<span style="color:var(--status-success-fg);">✅ 秒判正确！连击 Streak ${STATE.drillStreak} · 关联条目权重已降至 ${newW}</span>`
+      ? `<span style="color:var(--status-success-fg);">✅ 秒判正确！连击 Streak ${STATE.drillStreak} · 关联条目权重已降至 ${newW}${lookupClosureNote}</span>`
       : `<span style="color:var(--pen-red-fg);">❌ 踩中陷阱！正确答案：${escapeHtml(d.correct_answer)} · 已大幅提权至 ${newW} 并排入本轮末尾回炉</span>`;
 
     const trapEl = document.getElementById("drill-trap-highlight");
